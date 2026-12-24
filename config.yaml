@@ -6,3 +6,12 @@ nats_url: "nats://127.0.0.1:4222"
 
 # Optional: path to theme file (see internal/ui/theme/theme.go → Palette)
 # theme_path: "~/.config/lazynats/theme.yaml"
+
+# Optional: servers to switch between with the "s" key.
+# If nats_url is not set, the first one is used at startup.
+# connections:
+#   - name: local
+#     url: "nats://127.0.0.1:4222"
+#   - name: staging
+#     url: "nats://staging.example.com:4222"
+#     token: ""

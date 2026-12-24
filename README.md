@@ -93,6 +93,20 @@ with `LAZYNATS_` (viper `AutomaticEnv`):
 LAZYNATS_NATS_URL=nats://prod.example.com:4222 go run .
 ```
 
+### Multiple servers
+
+Press `s` to switch. If `nats_url` is not set, the first entry is used at startup.
+URLs typed in the dialog last until you quit. `--jwt` applies to the startup server only.
+
+```yaml
+connections:
+  - name: local
+    url: "nats://127.0.0.1:4222"
+  - name: staging
+    url: "nats://staging.example.com:4222"
+    token: "" # optional
+```
+
 ## Building / releases
 
 No prebuilt binaries are kept in the repo. Builds are published via
@@ -116,6 +130,7 @@ List (Streams / Buckets):
   hotkeys are disabled)
 - `enter` — open content view (same as `l` on the right panel)
 - `r` — refresh current tab
+- `s` — choose a server (`n` in the dialog — enter a new URL)
 - `q` / `ctrl+c` — quit
 
 Content view (after `enter` / `l` on a subject or key):
@@ -269,6 +284,20 @@ go run . --config ./config.example.yaml
 LAZYNATS_NATS_URL=nats://prod.example.com:4222 go run .
 ```
 
+### Несколько серверов
+
+Переключение — клавиша `s`. Если `nats_url` не задан, при старте берётся первая запись.
+URL, введённые в окне, живут до выхода. `--jwt` действует только на стартовый сервер.
+
+```yaml
+connections:
+  - name: local
+    url: "nats://127.0.0.1:4222"
+  - name: staging
+    url: "nats://staging.example.com:4222"
+    token: "" # optional
+```
+
 ## Сборка / релизы
 
 Готовые бинарники в репозитории не хранятся. Сборки публикуются через
@@ -292,6 +321,7 @@ go build -o lazynats .
   глобальные хоткеи отключены)
 - `enter` — открыть панель содержимого (то же, что `l` на правой панели)
 - `r` — обновить текущую вкладку
+- `s` — выбор сервера (`n` в окне — ввести новый URL)
 - `q` / `ctrl+c` — выход
 
 Панель содержимого (после `enter` / `l` на subject-е или ключе):

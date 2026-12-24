@@ -82,11 +82,13 @@ func (i subjectItem) FilterValue() string { return i.subject }
 // --- messages ----------------------------------------------------------
 
 type streamsLoadedMsg struct {
+	gen   int
 	items []natsclient.StreamSummary
 	err   error
 }
 
 type messagesLoadedMsg struct {
+	gen     int
 	stream  string
 	subject string
 	items   []natsclient.Message
@@ -94,12 +96,14 @@ type messagesLoadedMsg struct {
 }
 
 type streamInfoLoadedMsg struct {
+	gen  int
 	name string
 	info *jetstream.StreamInfo
 	err  error
 }
 
 type streamConsumersLoadedMsg struct {
+	gen          int
 	name         string
 	consumerInfo []natsclient.ConsumerInfo
 	err          error
@@ -174,6 +178,8 @@ type Model struct {
 
 	loadingMessages bool
 	err             error
+
+	gen int // connection generation
 }
 
 // New  Streams model tab
@@ -222,46 +228,46 @@ func (m *Model) ResetFilter() {
 }
 
 func (m Model) loadStreamsCmd() tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 
 		items, err := client.ListStreams(ctx)
-		return streamsLoadedMsg{items: items, err: err}
+		return streamsLoadedMsg{gen: gen, items: items, err: err}
 	}
 }
 
 func (m Model) loadMessagesCmd(stream, subject string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), fetchMessagesTTL)
 		defer cancel()
 
 		items, err := client.FetchLastMessages(ctx, stream, subject, messagesLimit)
-		return messagesLoadedMsg{stream: stream, subject: subject, items: items, err: err}
+		return messagesLoadedMsg{gen: gen, stream: stream, subject: subject, items: items, err: err}
 	}
 }
 
 func (m Model) loadStreamInfoCmd(name string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 
 		info, err := client.StreamInfo(ctx, name)
-		return streamInfoLoadedMsg{name: name, info: info, err: err}
+		return streamInfoLoadedMsg{gen: gen, name: name, info: info, err: err}
 	}
 }
 
 func (m Model) loadStreamConsumersCmd(name string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 
 		consumers, err := client.ConsumerList(ctx, name)
-		return streamConsumersLoadedMsg{name: name, consumerInfo: consumers, err: err}
+		return streamConsumersLoadedMsg{gen: gen, name: name, consumerInfo: consumers, err: err}
 	}
 }
 
@@ -332,10 +338,17 @@ func (m Model) SelectedStreamName() (string, bool) {
 	return sel.summary.Name, true
 }
 
+// SetGeneration tags later loads, so that results requested through a
+// previous connection are ignored.
+func (m *Model) SetGeneration(gen int) { m.gen = gen }
+
 // Update model
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case streamsLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -349,6 +362,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, m.refreshSubjectsForSelection()
 
 	case messagesLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		m.loadingMessages = false
 		if msg.err != nil {
 			m.err = msg.err
@@ -359,6 +375,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case streamInfoLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -368,6 +387,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case streamConsumersLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil

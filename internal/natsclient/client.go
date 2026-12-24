@@ -4,6 +4,7 @@ package natsclient
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -36,7 +37,7 @@ func Connect(ctx context.Context, o Options) (*Client, error) {
 
 	nc, err := nats.Connect(o.URL, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("connect to nats %q: %w", o.URL, err)
+		return nil, fmt.Errorf("connect to nats %q: %w", RedactURL(o.URL), err)
 	}
 
 	js, err := jetstream.New(nc)
@@ -76,5 +77,23 @@ func (c *Client) ConnectedURL() string {
 	if c.nc == nil {
 		return ""
 	}
-	return c.nc.ConnectedUrl()
+	return c.nc.ConnectedUrlRedacted()
+}
+
+// RedactURL hides credentials in a NATS URL (or comma-separated list of URLs)
+// so it can be shown on screen.
+func RedactURL(raw string) string {
+	parts := strings.Split(raw, ",")
+	for i, p := range parts {
+		at := strings.LastIndex(p, "@")
+		if at < 0 {
+			continue
+		}
+		start := 0
+		if s := strings.Index(p, "://"); s >= 0 && s < at {
+			start = s + len("://")
+		}
+		parts[i] = p[:start] + "xxxxx" + p[at:]
+	}
+	return strings.Join(parts, ",")
 }

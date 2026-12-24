@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"lazynats/internal/config"
 	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/bucketsview"
 	"lazynats/internal/ui/keys"
@@ -56,13 +57,27 @@ const (
 	modalCreateBucket
 	modalDeleteStream
 	modalDeleteBucket
+	modalPickConnection
+	modalNewConnection
 )
+
+// DialFunc opens a new NATS connection.
+type DialFunc func(config.Connection) (*natsclient.Client, error)
+
+// connectedMsg is the result of switching to another server.
+type connectedMsg struct {
+	attempt int
+	conn    config.Connection
+	client  *natsclient.Client
+	err     error
+}
 
 // actionDoneMsg is the result of a create/delete command to NATS.
 type actionDoneMsg struct {
 	tab     Tab
 	err     error
 	success string // banner text on success
+	gen     int    // connection generation
 }
 
 // Model is the root application model.
@@ -80,6 +95,13 @@ type Model struct {
 	confirm      modal.ConfirmModel
 	form         modal.FormModel
 	deleteTarget string // stream/bucket name awaiting deletion confirmation
+
+	conns      []config.Connection
+	currentURL string
+	dial       DialFunc
+	picker     modal.PickerModel
+	attempt    int // latest switch attempt
+	gen        int // bumped on every successful switch
 
 	banner       string
 	bannerDanger bool
@@ -105,6 +127,18 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	return m
 }
 
+// WithConnections enables switching between servers.
+func (m Model) WithConnections(conns []config.Connection, currentURL string, dial DialFunc) Model {
+	m.conns = append([]config.Connection(nil), conns...)
+	m.currentURL = currentURL
+	m.dial = dial
+	m.updateHints()
+	return m
+}
+
+// Client returns the current NATS client.
+func (m Model) Client() *natsclient.Client { return m.client }
+
 // Init starts loading data for both tabs.
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(m.streams.Init(), m.buckets.Init())
@@ -118,13 +152,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status.SetWidth(msg.Width)
 		m.confirm.SetSize(msg.Width, msg.Height)
 		m.form.SetSize(msg.Width, msg.Height)
-
-		contentHeight := msg.Height - contentChrome
-		contentHeight = max(contentHeight, 0)
-
-		m.streams.SetSize(msg.Width, contentHeight)
-		m.buckets.SetSize(msg.Width, contentHeight)
+		m.picker.SetSize(msg.Width, msg.Height)
+		m.resizeViews()
 		return m, nil
+
+	case modal.PickerSelectedMsg:
+		m.closeModal()
+		if msg.Index < 0 || msg.Index >= len(m.conns) {
+			return m, nil
+		}
+		return m.connect(m.conns[msg.Index])
+
+	case modal.PickerNewMsg:
+		m.modal = modalNewConnection
+		m.form = modal.NewForm(m.theme, "New connection", "enter — connect · esc — cancel",
+			[]modal.FieldSpec{{Label: "NATS URL", Placeholder: "nats://user:pass@host:4222"}})
+		m.form.SetSize(m.width, m.height)
+		return m, nil
+
+	case modal.PickerCancelledMsg:
+		m.closeModal()
+		return m, nil
+
+	case connectedMsg:
+		return m.handleConnected(msg)
 
 	case modal.FormSubmittedMsg:
 		return m.handleFormSubmitted(msg)
@@ -137,6 +188,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleConfirmResult(msg)
 
 	case actionDoneMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.banner = msg.err.Error()
 			m.bannerDanger = true
@@ -184,6 +238,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.buckets.ResetFilter()
 				}
 				return m, m.refreshCurrentTab()
+			case bkey.Matches(msg, m.global.Connections) && m.dial != nil:
+				return m.openPicker(), nil
 			case bkey.Matches(msg, m.global.New):
 				return m.openCreateModal()
 			case bkey.Matches(msg, m.global.Delete):
@@ -228,6 +284,10 @@ func (m Model) updateModal(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form, cmd = m.form.Update(msg)
 	case modalDeleteStream, modalDeleteBucket:
 		m.confirm, cmd = m.confirm.Update(msg)
+	case modalPickConnection:
+		m.picker, cmd = m.picker.Update(msg)
+	case modalNewConnection:
+		m.form, cmd = m.form.Update(msg)
 	}
 	return m, cmd
 }
@@ -297,6 +357,15 @@ func (m Model) openDeleteModal() (Model, tea.Cmd) {
 // On validation error the modal stays open with an error message.
 func (m Model) handleFormSubmitted(msg modal.FormSubmittedMsg) (tea.Model, tea.Cmd) {
 	switch m.modal {
+	case modalNewConnection:
+		url := msg.Values[0]
+		if url == "" {
+			m.form.SetError("URL cannot be empty")
+			return m, nil
+		}
+		m.closeModal()
+		return m.connect(config.Connection{Name: natsclient.RedactURL(url), URL: url})
+
 	case modalCreateStream:
 		name := msg.Values[0]
 		if name == "" {
@@ -349,43 +418,121 @@ func (m Model) handleConfirmResult(msg modal.ConfirmResultMsg) (tea.Model, tea.C
 }
 
 func (m Model) createStreamCmd(name string, subjects []string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
 		defer cancel()
 		err := client.CreateStream(ctx, name, subjects)
-		return actionDoneMsg{tab: TabStreams, err: err, success: fmt.Sprintf("Stream %q created", name)}
+		return actionDoneMsg{gen: gen, tab: TabStreams, err: err, success: fmt.Sprintf("Stream %q created", name)}
 	}
 }
 
 func (m Model) deleteStreamCmd(name string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
 		defer cancel()
 		err := client.DeleteStream(ctx, name)
-		return actionDoneMsg{tab: TabStreams, err: err, success: fmt.Sprintf("Stream %q deleted", name)}
+		return actionDoneMsg{gen: gen, tab: TabStreams, err: err, success: fmt.Sprintf("Stream %q deleted", name)}
 	}
 }
 
 func (m Model) createBucketCmd(name string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
 		defer cancel()
 		err := client.CreateBucket(ctx, name)
-		return actionDoneMsg{tab: TabBuckets, err: err, success: fmt.Sprintf("Bucket %q created", name)}
+		return actionDoneMsg{gen: gen, tab: TabBuckets, err: err, success: fmt.Sprintf("Bucket %q created", name)}
 	}
 }
 
 func (m Model) deleteBucketCmd(name string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
 		defer cancel()
 		err := client.DeleteBucket(ctx, name)
-		return actionDoneMsg{tab: TabBuckets, err: err, success: fmt.Sprintf("Bucket %q deleted", name)}
+		return actionDoneMsg{gen: gen, tab: TabBuckets, err: err, success: fmt.Sprintf("Bucket %q deleted", name)}
 	}
+}
+
+func (m *Model) resizeViews() {
+	height := max(m.height-contentChrome, 0)
+	m.streams.SetSize(m.width, height)
+	m.buckets.SetSize(m.width, height)
+}
+
+func (m Model) openPicker() Model {
+	m.banner = ""
+	items := make([]modal.PickerItem, len(m.conns))
+	current := 0
+	for i, c := range m.conns {
+		items[i] = modal.PickerItem{Title: c.Name, Detail: natsclient.RedactURL(c.URL)}
+		if c.URL == m.currentURL {
+			items[i].Current = true
+			current = i
+		}
+	}
+	m.modal = modalPickConnection
+	m.picker = modal.NewPicker(m.theme, "Connections", items, current)
+	m.picker.SetSize(m.width, m.height)
+	return m
+}
+
+// connect dials in the background. The current connection stays in use
+// until the new one succeeds.
+func (m Model) connect(conn config.Connection) (Model, tea.Cmd) {
+	m.attempt++
+	attempt, dial := m.attempt, m.dial
+	m.banner = fmt.Sprintf("Connecting to %s...", conn.Name)
+	m.bannerDanger = false
+	return m, func() tea.Msg {
+		client, err := dial(conn)
+		return connectedMsg{attempt: attempt, conn: conn, client: client, err: err}
+	}
+}
+
+func (m Model) handleConnected(msg connectedMsg) (Model, tea.Cmd) {
+	if msg.attempt != m.attempt { // superseded by a newer choice
+		if msg.client != nil {
+			msg.client.Close()
+		}
+		return m, nil
+	}
+	if msg.err != nil {
+		m.banner = msg.err.Error()
+		m.bannerDanger = true
+		return m, nil
+	}
+
+	// Modals opened while dialing refer to the old server.
+	m.closeModal()
+	m.client.Close()
+	m.client = msg.client
+	m.currentURL = msg.conn.URL
+
+	known := false
+	for _, c := range m.conns {
+		known = known || c.URL == msg.conn.URL
+	}
+	if !known {
+		m.conns = append(m.conns, msg.conn)
+	}
+
+	// Fresh views drop the lists, filters and content of the old server.
+	m.gen++
+	m.streams = streamsview.New(m.client, m.theme)
+	m.buckets = bucketsview.New(m.client, m.theme)
+	m.streams.SetGeneration(m.gen)
+	m.buckets.SetGeneration(m.gen)
+	m.resizeViews()
+
+	m.status.SetConnection(true, m.client.ConnectedURL())
+	m.banner = fmt.Sprintf("Connected to %s", msg.conn.Name)
+	m.bannerDanger = false
+	m.updateHints()
+	return m, m.Init()
 }
 
 func (m Model) refreshCurrentTab() tea.Cmd {
@@ -460,6 +607,7 @@ func (m *Model) updateHints() {
 		{Key: "d", Action: "delete"},
 		{Key: "/", Action: "filter"},
 		{Key: "r", Action: "refresh"},
+		{Key: "s", Action: "server"},
 		{Key: "q", Action: "quit"},
 	})
 }
@@ -500,6 +648,10 @@ func (m Model) View() string {
 		return m.form.View()
 	case modalDeleteStream, modalDeleteBucket:
 		return m.confirm.View()
+	case modalPickConnection:
+		return m.picker.View()
+	case modalNewConnection:
+		return m.form.View()
 	default:
 		return clampHeight(base, m.height)
 	}
