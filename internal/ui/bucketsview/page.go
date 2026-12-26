@@ -1,0 +1,93 @@
+package bucketsview
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"lazynats/internal/natsclient"
+	"lazynats/internal/ui/modal"
+	"lazynats/internal/ui/statusbar"
+	"lazynats/internal/ui/tab"
+	"lazynats/internal/ui/theme"
+)
+
+const pageTitle = "Buckets"
+
+// Page adapts Model to tab.Page.
+type Page struct{ Model }
+
+var _ tab.Page = Page{}
+
+// NewPage creates the Buckets tab for the given connection generation.
+func NewPage(client *natsclient.Client, th theme.Theme, gen int) Page {
+	m := New(client, th)
+	m.SetGeneration(gen)
+	return Page{m}
+}
+
+// Title returns the tab name.
+func (p Page) Title() string { return pageTitle }
+
+// Update handles messages and reloads the list after own actions.
+func (p Page) Update(msg tea.Msg) (tab.Page, tea.Cmd) {
+	if done, ok := msg.(tab.ActionDoneMsg); ok {
+		if done.Owner == pageTitle && done.Gen == p.gen && done.Err == nil {
+			return p, p.Init()
+		}
+		return p, nil
+	}
+	var cmd tea.Cmd
+	p.Model, cmd = p.Model.Update(msg)
+	return p, cmd
+}
+
+// Resize fits the tab into the given area.
+func (p Page) Resize(width, height int) tab.Page {
+	p.SetSize(width, height)
+	return p
+}
+
+// Refresh resets filters and reloads the buckets.
+func (p Page) Refresh() (tab.Page, tea.Cmd) {
+	p.ResetFilter()
+	return p, p.Init()
+}
+
+// Hints returns status bar hints for the current mode.
+func (p Page) Hints() []statusbar.Hint {
+	if p.InContentMode() {
+		return statusbar.ContentHints()
+	}
+	return statusbar.ListHints()
+}
+
+// CreateDialog returns the "new bucket" form.
+func (p Page) CreateDialog() modal.Dialog {
+	client, gen := p.client, p.gen
+	form := modal.NewForm(p.theme, "New bucket (KV)", "enter — create · esc — cancel",
+		[]modal.FieldSpec{{Label: "Name", Placeholder: "config"}})
+	return modal.FormDialog(form, func(values []string) (tea.Cmd, error) {
+		name := values[0]
+		if name == "" {
+			return nil, errors.New("Bucket name cannot be empty")
+		}
+		return tab.Action(pageTitle, gen, fmt.Sprintf("Bucket %q created", name),
+			func(ctx context.Context) error { return client.CreateBucket(ctx, name) }), nil
+	})
+}
+
+// DeleteDialog asks to destroy the selected bucket.
+func (p Page) DeleteDialog() (modal.Dialog, bool) {
+	name, ok := p.SelectedBucketName()
+	if !ok {
+		return nil, false
+	}
+	client := p.client
+	confirm := modal.NewConfirm(p.theme, "Delete bucket",
+		fmt.Sprintf("Bucket %q will be destroyed along with all keys. This action is irreversible.", name), true)
+	return modal.ConfirmDialog(confirm, tab.Action(pageTitle, p.gen, fmt.Sprintf("Bucket %q deleted", name),
+		func(ctx context.Context) error { return client.DeleteBucket(ctx, name) })), true
+}
