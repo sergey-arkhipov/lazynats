@@ -123,7 +123,7 @@ func TestDialogLifecycle(t *testing.T) {
 	m, _ = press(t, m, "enter") // to the second field
 	m, cmd := press(t, m, "enter")
 	m, _ = send(t, m, cmd())
-	if !strings.Contains(m.View(), "Stream name cannot be empty") {
+	if !strings.Contains(m.View(), "stream name cannot be empty") {
 		t.Errorf("expected validation error:\n%s", m.View())
 	}
 

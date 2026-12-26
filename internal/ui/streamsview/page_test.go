@@ -104,9 +104,9 @@ func TestPageCreateDialogValidation(t *testing.T) {
 	tests := []struct {
 		name, stream, subjects, want string
 	}{
-		{"empty name", "", "orders.*", "Stream name cannot be empty"},
-		{"empty subjects", "orders", "", "At least one subject is required"},
-		{"only separators", "orders", " , ,", "At least one subject is required"},
+		{"empty name", "", "orders.*", "stream name cannot be empty"},
+		{"empty subjects", "orders", "", "at least one subject is required"},
+		{"only separators", "orders", " , ,", "at least one subject is required"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
