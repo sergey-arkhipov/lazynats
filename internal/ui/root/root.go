@@ -373,7 +373,7 @@ func (m Model) handleFormSubmitted(msg modal.FormSubmittedMsg) (tea.Model, tea.C
 			return m, nil
 		}
 		var subjects []string
-		for _, s := range strings.Split(msg.Values[1], ",") {
+		for s := range strings.SplitSeq(msg.Values[1], ",") {
 			s = strings.TrimSpace(s)
 			if s != "" {
 				subjects = append(subjects, s)

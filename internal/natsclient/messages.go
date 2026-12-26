@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"time"
 
@@ -57,12 +56,12 @@ func (c *Client) FetchLastMessages(ctx context.Context, streamName, subjectFilte
 
 	var messages []Message
 	if info.Config.Retention == jetstream.WorkQueuePolicy {
-		messages = readDirect(ctx, stream, startSeq, info.State.LastSeq, subjectFilter)
+		messages, err = readDirect(ctx, stream, startSeq, info.State.LastSeq, subjectFilter)
 	} else {
 		messages, err = readViaConsumer(ctx, stream, startSeq, info.State.LastSeq, subjectFilter, limit)
-		if err != nil {
-			return nil, err
-		}
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	sortNewestFirst(messages)
@@ -74,29 +73,33 @@ func (c *Client) FetchLastMessages(ctx context.Context, streamName, subjectFilte
 
 // readDirect reads [startSeq, lastSeq] via GetMsg, skipping gaps.
 // Used for WorkQueue streams where a consumer without acks would block messages.
-func readDirect(ctx context.Context, stream jetstream.Stream, startSeq, lastSeq uint64, subjectFilter string) []Message {
-	var opts []jetstream.GetMsgOpt
-	if subjectFilter != "" {
-		opts = append(opts, jetstream.WithGetMsgSubject(subjectFilter))
+func readDirect(ctx context.Context, stream jetstream.Stream, startSeq, lastSeq uint64, subjectFilter string) ([]Message, error) {
+	if subjectFilter == "" {
+		subjectFilter = ">" // lets the server skip gaps in one request
 	}
 
 	var messages []Message
-	for seq := startSeq; seq <= lastSeq; seq++ {
-		raw, err := stream.GetMsg(ctx, seq, opts...)
-		if err != nil {
-			if !errors.Is(err, jetstream.ErrMsgNotFound) {
-				slog.Error("direct get failed", "seq", seq, "error", err)
-			}
-			continue
+	for seq := max(startSeq, 1); seq <= lastSeq; {
+		raw, err := stream.GetMsg(ctx, seq, jetstream.WithGetMsgSubject(subjectFilter))
+		if errors.Is(err, jetstream.ErrMsgNotFound) {
+			break // nothing at or after seq
 		}
+		if err != nil {
+			return messages, fmt.Errorf("get msg from seq %d: %w", seq, err)
+		}
+		if raw.Sequence > lastSeq {
+			break
+		}
+
 		messages = append(messages, Message{
 			Sequence:  raw.Sequence,
 			Subject:   raw.Subject,
 			Timestamp: raw.Time,
 			Data:      raw.Data,
 		})
+		seq = raw.Sequence + 1
 	}
-	return messages
+	return messages, nil
 }
 
 // readViaConsumer reads messages through an ephemeral AckNone consumer.

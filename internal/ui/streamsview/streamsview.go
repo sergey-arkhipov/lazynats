@@ -1,4 +1,4 @@
-// The streamsview package implements the "Streams" tab: a list of streams on the left,
+// Package streamsview package implements the "Streams" tab: a list of streams on the left,
 // and the subjects of the selected stream on the right. Pressing Enter on a subject
 // replaces the right panel with a view of the latest messages (contentview); Esc goes back.
 package streamsview
@@ -144,10 +144,7 @@ func (d subjectDelegate) Render(w io.Writer, m list.Model, index int, item list.
 		return
 	}
 
-	width := m.Width() - 4
-	if width < 1 {
-		width = 1
-	}
+	width := max(m.Width()-4, 1)
 
 	lines := wrapTwoLines(si.subject, width)
 
@@ -292,13 +289,7 @@ func (m *Model) SetSize(width, height int) {
 	}
 
 	m.layout = layoutHorizontal
-	left := width / listRatio
-	if left < minListWidth+frameW {
-		left = minListWidth + frameW
-	}
-	if left > maxListWidth+frameW {
-		left = maxListWidth + frameW
-	}
+	left := min(max(width/listRatio, minListWidth+frameW), maxListWidth+frameW)
 	right := width - left
 
 	m.streams.SetSize(left-frameW, height-frameH)
@@ -367,7 +358,11 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		m.loadingMessages = false
 		if msg.err != nil {
-			m.err = msg.err
+			// Не передаем ошибку в модель, рендерим здесь.
+			// m.err = msg.err
+			errText := m.theme.Danger.Width(m.width).Render("Error: " + msg.err.Error())
+			body := errText + "\n\n"
+			m.content.SetContent(msg.subject, subtitleForMessages(msg.stream, len(msg.items)), body)
 			return m, nil
 		}
 		m.err = nil
@@ -661,9 +656,6 @@ func wrapTwoLines(s string, width int) string {
 		return first + "\n" + string(rest)
 	}
 	const ellipsis = "…"
-	tail := width - lipgloss.Width(ellipsis)
-	if tail < 0 {
-		tail = 0
-	}
+	tail := max(width-lipgloss.Width(ellipsis), 0)
 	return first + "\n" + string(rest[:tail]) + ellipsis
 }
