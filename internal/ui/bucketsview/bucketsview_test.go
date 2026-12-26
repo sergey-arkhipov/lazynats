@@ -850,33 +850,3 @@ func TestUpdateKeysLoaded_NoBucketSelected(t *testing.T) {
 		t.Errorf("expected no keys applied with nothing selected, got %d", len(newM.keysL.Items()))
 	}
 }
-
-func TestHumanizeBytes(t *testing.T) {
-	tests := []struct {
-		name string
-		in   uint64
-		want string
-	}{
-		{"zero", 0, "0 B"},
-		{"one byte", 1, "1 B"},
-		{"under 1KiB", 1023, "1023 B"},
-		{"exactly 1KiB", 1024, "1.0 KB"},
-		{"1.5KiB", 1536, "1.5 KB"},
-		{"under 1MiB", 1024*1024 - 1, "1024.0 KB"},
-		{"exactly 1MiB", 1024 * 1024, "1.0 MB"},
-		{"1.5MiB", 1024*1024 + 512*1024, "1.5 MB"},
-		{"exactly 1GiB", 1024 * 1024 * 1024, "1.0 GB"},
-		{"exactly 1TiB", 1024 * 1024 * 1024 * 1024, "1.0 TB"},
-		{"exactly 1PiB", 1024 * 1024 * 1024 * 1024 * 1024, "1.0 PB"},
-		{"exactly 1EiB", 1024 * 1024 * 1024 * 1024 * 1024 * 1024, "1.0 EB"},
-		{"max uint64", ^uint64(0), "16.0 EB"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := humanizeBytes(tt.in); got != tt.want {
-				t.Errorf("humanizeBytes(%d) = %q, want %q", tt.in, got, tt.want)
-			}
-		})
-	}
-}

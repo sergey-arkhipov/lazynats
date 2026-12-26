@@ -17,6 +17,7 @@ import (
 
 	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/contentview"
+	"lazynats/internal/ui/format"
 	"lazynats/internal/ui/keys"
 	"lazynats/internal/ui/theme"
 )
@@ -65,7 +66,7 @@ func (i bucketItem) Description() string {
 	if i.summary.Keys == 0 {
 		return "Empty KV bucket"
 	}
-	return fmt.Sprintf("%d keys · %s", i.summary.Keys, humanizeBytes(i.summary.Bytes))
+	return fmt.Sprintf("%d keys · %s", i.summary.Keys, format.Bytes(i.summary.Bytes))
 }
 func (i bucketItem) FilterValue() string { return i.summary.Name }
 
@@ -573,23 +574,9 @@ func formatBucketStatus(th theme.Theme, s jetstream.KeyValueStatus) string {
 		b.WriteString(th.Row("Per-Key TTL:", "disabled"))
 	}
 	b.WriteString(th.Row("Values:", fmt.Sprintf("%d", s.Values())))
-	b.WriteString(th.Row("Bytes:", humanizeBytes(s.Bytes())))
+	b.WriteString(th.Row("Bytes:", format.Bytes(s.Bytes())))
 	b.WriteString(th.Row("TTL:", s.TTL().String()))
 	b.WriteString(th.Row("Backing Store:", s.BackingStore()))
 
 	return b.String()
-}
-
-// humanizeBytes formats a byte count into a human-readable size.
-func humanizeBytes(b uint64) string {
-	const unit = 1024
-	if b < unit {
-		return fmt.Sprintf("%d B", b)
-	}
-	div, exp := uint64(unit), 0
-	for n := b / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
 }

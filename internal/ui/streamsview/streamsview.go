@@ -18,6 +18,7 @@ import (
 
 	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/contentview"
+	"lazynats/internal/ui/format"
 	"lazynats/internal/ui/keys"
 	"lazynats/internal/ui/theme"
 )
@@ -610,12 +611,12 @@ func formatStreamInfo(th theme.Theme, info *jetstream.StreamInfo) string {
 	b.WriteString(th.Section("Limits: ----"))
 	b.WriteString(th.Row("Max Age:", cfg.MaxAge.String()))
 	b.WriteString(th.Row("Max Msgs:", fmt.Sprintf("%d", cfg.MaxMsgs)))
-	b.WriteString(th.Row("Max Msgs Size:", fmt.Sprintf("%d", cfg.MaxMsgSize)))
-	b.WriteString(th.Row("Max Bytes:", fmt.Sprintf("%d", cfg.MaxBytes)))
+	b.WriteString(th.Row("Max Msgs Size:", format.BytesSigned(int64(cfg.MaxMsgSize))))
+	b.WriteString(th.Row("Max Bytes:", format.BytesSigned(cfg.MaxBytes)))
 
 	b.WriteString(th.Section("State:  ----"))
 	b.WriteString(th.Row("Messages:", fmt.Sprintf("%d", st.Msgs)))
-	b.WriteString(th.Row("Bytes:", fmt.Sprintf("%d", st.Bytes)))
+	b.WriteString(th.Row("Bytes:", format.Bytes(st.Bytes)))
 	b.WriteString(th.Row("First Seq:", fmt.Sprintf("%d  (%s)", st.FirstSeq, st.FirstTime.Format(time.RFC3339))))
 	b.WriteString(th.Row("Last Seq:", fmt.Sprintf("%d  (%s)", st.LastSeq, st.LastTime.Format(time.RFC3339))))
 	b.WriteString(th.Row("Active Cons:", fmt.Sprintf("%d", st.Consumers)))
