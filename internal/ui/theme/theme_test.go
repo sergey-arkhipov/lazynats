@@ -1,10 +1,14 @@
 package theme
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
+	"gopkg.in/yaml.v3"
 )
 
 func TestDefaultPalette(t *testing.T) {
@@ -181,4 +185,51 @@ func TestDefault(t *testing.T) {
 	assertSameRender(t, "Danger", got.Danger, want.Danger)
 	assertSameRender(t, "Success", got.Success, want.Success)
 	assertSameRender(t, "Warning", got.Warning, want.Warning)
+}
+
+func TestExampleYAMLContainsAllPaletteFields(t *testing.T) {
+	root := moduleRoot(t)
+	examplePath := filepath.Join(root, "theme.example.yaml")
+
+	data, err := os.ReadFile(examplePath)
+	if err != nil {
+		t.Fatalf("read example %s: %v", examplePath, err)
+	}
+
+	var raw map[string]any
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal example: %v", err)
+	}
+
+	for field := range reflect.TypeFor[Palette]().Fields() {
+		tag := field.Tag.Get("yaml")
+		if tag == "" || tag == "-" {
+			continue
+		}
+		if idx := strings.IndexByte(tag, ','); idx >= 0 {
+			tag = tag[:idx]
+		}
+		if _, exists := raw[tag]; !exists {
+			t.Errorf("theme.example.yaml missing key %q (field %s)", tag, field.Name)
+		}
+	}
+}
+
+// moduleRoot ищет каталог с go.mod, поднимаясь вверх от текущего каталога теста.
+func moduleRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("go.mod not found in any parent directory")
+		}
+		dir = parent
+	}
 }
