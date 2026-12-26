@@ -1,0 +1,173 @@
+package streamsview
+
+import (
+	"errors"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"lazynats/internal/ui/modal"
+	"lazynats/internal/ui/statusbar"
+	"lazynats/internal/ui/tab"
+	"lazynats/internal/ui/theme"
+)
+
+// newServerPage returns a page connected to an embedded server that has the
+// given streams, with the list already loaded.
+func newServerPage(t *testing.T, streams ...string) Page {
+	t.Helper()
+	url := startJetStreamServer(t)
+	for _, name := range streams {
+		prepareStream(t, url, name, name+".new", nil)
+	}
+	client := newTestClient(t, url)
+	t.Cleanup(client.Close)
+
+	p := NewPage(client, theme.Default(), 1)
+	next, _ := p.Update(p.Init()())
+	return next.(Page)
+}
+
+// submit sends form values to a dialog, as the form does on the last enter.
+func submit(d modal.Dialog, values ...string) (modal.Dialog, tea.Cmd) {
+	return d.Update(modal.FormSubmittedMsg{Values: values})
+}
+
+// runAction runs a create/delete command and checks who reports the result.
+func runAction(t *testing.T, cmd tea.Cmd) tab.ActionDoneMsg {
+	t.Helper()
+	require.NotNil(t, cmd)
+	done, ok := cmd().(tab.ActionDoneMsg)
+	require.True(t, ok)
+	assert.Equal(t, "Streams", done.Owner)
+	assert.Equal(t, 1, done.Gen)
+	return done
+}
+
+func TestNewPage(t *testing.T) {
+	p := NewPage(nil, theme.Default(), 7)
+
+	assert.Equal(t, "Streams", p.Title())
+	assert.Equal(t, 7, p.gen)
+}
+
+func TestPageHints(t *testing.T) {
+	p := NewPage(nil, theme.Default(), 0)
+	assert.Contains(t, p.Hints(), statusbar.Hint{Key: "c", Action: "consumers"})
+
+	p.mode = modeContent
+	assert.Equal(t, statusbar.ContentHints(), p.Hints())
+}
+
+func TestPageResize(t *testing.T) {
+	p := NewPage(nil, theme.Default(), 0).Resize(100, 30).(Page)
+
+	assert.Equal(t, 100, p.width)
+	assert.Equal(t, 30, p.height)
+}
+
+func TestPageUpdateActionDone(t *testing.T) {
+	p := NewPage(nil, theme.Default(), 1)
+
+	tests := []struct {
+		name   string
+		msg    tab.ActionDoneMsg
+		reload bool
+	}{
+		{"own success", tab.ActionDoneMsg{Owner: "Streams", Gen: 1}, true},
+		{"own error", tab.ActionDoneMsg{Owner: "Streams", Gen: 1, Err: errors.New("fail")}, false},
+		{"other tab", tab.ActionDoneMsg{Owner: "Buckets", Gen: 1}, false},
+		{"old connection", tab.ActionDoneMsg{Owner: "Streams", Gen: 0}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, cmd := p.Update(tt.msg)
+			assert.Equal(t, tt.reload, cmd != nil)
+		})
+	}
+}
+
+func TestPageRefresh(t *testing.T) {
+	p := newServerPage(t, "orders")
+	p.streams.SetFilterText("nothing")
+
+	next, cmd := p.Refresh()
+
+	assert.False(t, next.(Page).HasActiveFilter())
+	require.NotNil(t, cmd)
+	assert.IsType(t, streamsLoadedMsg{}, cmd())
+}
+
+func TestPageCreateDialogValidation(t *testing.T) {
+	tests := []struct {
+		name, stream, subjects, want string
+	}{
+		{"empty name", "", "orders.*", "stream name cannot be empty"},
+		{"empty subjects", "orders", "", "at least one subject is required"},
+		{"only separators", "orders", " , ,", "at least one subject is required"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := NewPage(nil, theme.Default(), 0).CreateDialog().Resize(100, 30)
+
+			d, cmd := submit(d, tt.stream, tt.subjects)
+
+			assert.Nil(t, cmd)
+			require.NotNil(t, d, "form must stay open")
+			assert.Contains(t, d.View(), tt.want)
+		})
+	}
+}
+
+func TestPageCreateStream(t *testing.T) {
+	p := newServerPage(t)
+
+	d, cmd := submit(p.CreateDialog(), "orders", "orders.new, orders.paid")
+	assert.Nil(t, d, "form must close")
+
+	done := runAction(t, cmd)
+	require.NoError(t, done.Err)
+	assert.Equal(t, `Stream "orders" created`, done.Success)
+
+	info, err := p.client.StreamInfo(t.Context(), "orders")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"orders.new", "orders.paid"}, info.Config.Subjects)
+}
+
+func TestPageDeleteDialogNothingSelected(t *testing.T) {
+	d, ok := NewPage(nil, theme.Default(), 0).DeleteDialog()
+
+	assert.False(t, ok)
+	assert.Nil(t, d)
+}
+
+func TestPageDeleteStream(t *testing.T) {
+	p := newServerPage(t, "orders")
+
+	d, ok := p.DeleteDialog()
+	require.True(t, ok)
+	assert.Contains(t, d.Resize(100, 30).View(), `"orders"`)
+
+	// Cancel keeps the stream.
+	next, cmd := d.Update(modal.ConfirmResultMsg{Confirmed: false})
+	assert.Nil(t, next)
+	assert.Nil(t, cmd)
+	_, err := p.client.StreamInfo(t.Context(), "orders")
+	require.NoError(t, err)
+
+	// Confirm deletes it.
+	next, cmd = d.Update(modal.ConfirmResultMsg{Confirmed: true})
+	assert.Nil(t, next)
+	done := runAction(t, cmd)
+	require.NoError(t, done.Err)
+	assert.Equal(t, `Stream "orders" deleted`, done.Success)
+	_, err = p.client.StreamInfo(t.Context(), "orders")
+	assert.Error(t, err)
+}
+
+func TestSplitSubjects(t *testing.T) {
+	assert.Equal(t, []string{"a.*", "b.>"}, splitSubjects(" a.* , ,b.>,"))
+	assert.Empty(t, splitSubjects("  "))
+}

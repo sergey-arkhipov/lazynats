@@ -3,13 +3,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
 
 	"lazynats/internal/app"
 	"lazynats/internal/config"
-	"lazynats/internal/natsclient"
 
 	"github.com/spf13/pflag"
 )
@@ -68,6 +68,9 @@ func parseFlags(args []string) (app.Options, bool, error) {
 	fs.DurationVarP(&connectTimeout, "timeout", "t", 5*time.Second, "connect timeout")
 
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, pflag.ErrHelp) {
+			return app.Options{}, false, err
+		}
 		fmt.Fprintln(os.Stderr, "Usage:")
 		fs.PrintDefaults()
 		fmt.Fprintln(os.Stderr, "lazynats:", err)
@@ -77,8 +80,6 @@ func parseFlags(args []string) (app.Options, bool, error) {
 	return app.Options{
 		ConfigPath:     configPath,
 		ConnectTimeout: connectTimeout,
-		Options: natsclient.Options{
-			JWT: jwt,
-		},
+		JWT:            jwt,
 	}, showVersion, nil
 }

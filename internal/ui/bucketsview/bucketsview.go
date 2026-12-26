@@ -80,17 +80,20 @@ func (i keyItem) FilterValue() string { return i.key }
 // --- messages ------------------------------------------------------------
 
 type bucketsLoadedMsg struct {
+	gen   int
 	items []natsclient.BucketSummary
 	err   error
 }
 
 type keysLoadedMsg struct {
+	gen    int
 	bucket string
 	items  []string
 	err    error
 }
 
 type valueLoadedMsg struct {
+	gen    int
 	bucket string
 	key    string
 	entry  entrySnapshot
@@ -98,6 +101,7 @@ type valueLoadedMsg struct {
 }
 
 type bucketStatusLoadedMsg struct {
+	gen    int
 	bucket string
 	status jetstream.KeyValueStatus
 	err    error
@@ -137,6 +141,8 @@ type Model struct {
 	layout        layoutKind
 
 	err error
+
+	gen int // connection generation
 }
 
 // New creates the Buckets tab model.
@@ -154,12 +160,14 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	buckets.SetShowStatusBar(false)
 	buckets.SetFilteringEnabled(true)
 	buckets.Styles.Title = th.Title
+	buckets.DisableQuitKeybindings()
 
 	keysL := list.New(nil, delegate, 0, 0)
 	keysL.Title = "Keys"
 	keysL.SetShowStatusBar(false)
 	keysL.SetFilteringEnabled(true)
 	keysL.Styles.Title = th.Title
+	keysL.DisableQuitKeybindings()
 
 	return Model{
 		client:  client,
@@ -185,38 +193,38 @@ func (m *Model) ResetFilter() {
 }
 
 func (m Model) loadBucketsCmd() tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 
 		items, err := client.ListBuckets(ctx)
-		return bucketsLoadedMsg{items: items, err: err}
+		return bucketsLoadedMsg{gen: gen, items: items, err: err}
 	}
 }
 
 func (m Model) loadKeysCmd(bucket string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 
 		items, err := client.BucketKeys(ctx, bucket)
-		return keysLoadedMsg{bucket: bucket, items: items, err: err}
+		return keysLoadedMsg{gen: gen, bucket: bucket, items: items, err: err}
 	}
 }
 
 func (m Model) loadValueCmd(bucket, key string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 
 		entry, err := client.KeyValue(ctx, bucket, key)
 		if err != nil {
-			return valueLoadedMsg{bucket: bucket, key: key, err: err}
+			return valueLoadedMsg{gen: gen, bucket: bucket, key: key, err: err}
 		}
-		return valueLoadedMsg{bucket: bucket, key: key, entry: entrySnapshot{
+		return valueLoadedMsg{gen: gen, bucket: bucket, key: key, entry: entrySnapshot{
 			value:    entry.Value(),
 			revision: entry.Revision(),
 			created:  entry.Created(),
@@ -226,13 +234,13 @@ func (m Model) loadValueCmd(bucket, key string) tea.Cmd {
 }
 
 func (m Model) loadBucketStatusCmd(bucket string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 
 		status, err := client.BucketStatus(ctx, bucket)
-		return bucketStatusLoadedMsg{bucket: bucket, status: status, err: err}
+		return bucketStatusLoadedMsg{gen: gen, bucket: bucket, status: status, err: err}
 	}
 }
 
@@ -304,10 +312,17 @@ func (m Model) SelectedBucketName() (string, bool) {
 	return sel.summary.Name, true
 }
 
+// SetGeneration tags later loads, so that results requested through a
+// previous connection are ignored.
+func (m *Model) SetGeneration(gen int) { m.gen = gen }
+
 // Update handles bubbletea messages.
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case bucketsLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -321,6 +336,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, m.loadKeysForSelection()
 
 	case keysLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -342,6 +360,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case valueLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -351,6 +372,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case bucketStatusLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -518,6 +542,9 @@ func (m Model) View() string {
 		right = rightStyle.Render(m.keysL.View())
 	}
 
+	if m.layout == layoutVertical {
+		return lipgloss.JoinVertical(lipgloss.Left, left, right)
+	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 }
 

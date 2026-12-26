@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
+	"sort"
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
@@ -18,10 +18,16 @@ type Message struct {
 	Data      []byte
 }
 
-// FetchLastMessages retrieves up to `limit` recent stream messages
-// matching `subjectFilter` (which can be either a literal subject
-// or a wildcard pattern). It is implemented using an ephemeral pull consumer
-// that starts at the calculated offset (LastSeq - limit).
+// FetchLastMessages retrieves up to limit recent stream messages matching
+// subjectFilter (literal subject or wildcard pattern).
+//
+// Strategy:
+//   - No filter: we can compute the tail offset directly from stream metadata
+//     and read it in one shot.
+//   - With filter: stream metadata doesn't tell us where the last matching
+//     message is, so we read the filtered range in batches and keep the tail.
+//   - WorkQueue: we must not create a consumer without acks (it would block
+//     messages for other services), so we read directly via GetMsg.
 func (c *Client) FetchLastMessages(ctx context.Context, streamName, subjectFilter string, limit int) ([]Message, error) {
 	if limit <= 0 {
 		limit = 50
@@ -36,51 +42,72 @@ func (c *Client) FetchLastMessages(ctx context.Context, streamName, subjectFilte
 	if err != nil {
 		return nil, fmt.Errorf("info of stream %q: %w", streamName, err)
 	}
-
 	if info.State.Msgs == 0 {
 		return nil, nil
 	}
 
-	// Count seq range
+	// Without a filter we can start right at the tail.
+	// With a filter we must start at FirstSeq: stream metadata reflects
+	// all subjects, not the filtered subset.
 	startSeq := info.State.FirstSeq
-	if info.State.LastSeq > uint64(limit) {
-		candidate := info.State.LastSeq - uint64(limit) + 1
-		if candidate > startSeq {
-			startSeq = candidate
-		}
+	if subjectFilter == "" && info.State.LastSeq >= uint64(limit) {
+		startSeq = max(startSeq, info.State.LastSeq-uint64(limit)+1)
 	}
 
-	// WorkQueue: Do not use a consumer without an ack — it will block messages for services.
-	// Read directly via DirectGet.
+	var messages []Message
 	if info.Config.Retention == jetstream.WorkQueuePolicy {
-		var messages []Message
-		for seq := startSeq; seq <= info.State.LastSeq; seq++ {
-			var opts []jetstream.GetMsgOpt
-			if subjectFilter != "" {
-				opts = append(opts, jetstream.WithGetMsgSubject(subjectFilter))
-			}
-
-			raw, err := stream.GetMsg(ctx, seq, opts...)
-			if err != nil {
-				if errors.Is(err, jetstream.ErrMsgNotFound) {
-					continue
-				}
-				slog.Error("direct get failed", "seq", seq, "error", err)
-				continue
-			}
-
-			messages = append(messages, Message{
-				Sequence:  raw.Sequence,
-				Subject:   raw.Subject,
-				Timestamp: raw.Time,
-				Data:      raw.Data,
-			})
-		}
-		return messages, nil
+		messages, err = readDirect(ctx, stream, startSeq, info.State.LastSeq, subjectFilter)
+	} else {
+		messages, err = readViaConsumer(ctx, stream, startSeq, info.State.LastSeq, subjectFilter, limit)
+	}
+	if err != nil {
+		return nil, err
 	}
 
-	// Limits / Interest: ephemeral consumer with AckNone — safe, doesn't mess with messages.
-	// ← FIXED: passing startSeq so we read from the desired position rather than the beginning.
+	sortNewestFirst(messages)
+	if len(messages) > limit {
+		messages = messages[:limit]
+	}
+	return messages, nil
+}
+
+// readDirect reads [startSeq, lastSeq] via GetMsg, skipping gaps.
+// Used for WorkQueue streams where a consumer without acks would block messages.
+func readDirect(ctx context.Context, stream jetstream.Stream, startSeq, lastSeq uint64, subjectFilter string) ([]Message, error) {
+	if subjectFilter == "" {
+		subjectFilter = ">" // lets the server skip gaps in one request
+	}
+
+	var messages []Message
+	for seq := max(startSeq, 1); seq <= lastSeq; {
+		raw, err := stream.GetMsg(ctx, seq, jetstream.WithGetMsgSubject(subjectFilter))
+		if errors.Is(err, jetstream.ErrMsgNotFound) {
+			break // nothing at or after seq
+		}
+		if err != nil {
+			return messages, fmt.Errorf("get msg from seq %d: %w", seq, err)
+		}
+		if raw.Sequence > lastSeq {
+			break
+		}
+
+		messages = append(messages, Message{
+			Sequence:  raw.Sequence,
+			Subject:   raw.Subject,
+			Timestamp: raw.Time,
+			Data:      raw.Data,
+		})
+		seq = raw.Sequence + 1
+	}
+	return messages, nil
+}
+
+// readViaConsumer reads messages through an ephemeral AckNone consumer.
+// Without a filter, one FetchNoWait(limit) from the tail is enough.
+// With a filter, we don't know where the last matching message is, so we
+// read in batches of `limit` until the stream is exhausted, keeping only
+// the last two batches — that's guaranteed to cover the last `limit` messages.
+func readViaConsumer(ctx context.Context, stream jetstream.Stream, startSeq, lastSeq uint64, subjectFilter string, limit int) ([]Message, error) {
 	cons, err := stream.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
 		FilterSubject:     subjectFilter,
 		DeliverPolicy:     jetstream.DeliverByStartSequencePolicy,
@@ -89,34 +116,74 @@ func (c *Client) FetchLastMessages(ctx context.Context, streamName, subjectFilte
 		InactiveThreshold: 2 * time.Minute,
 	})
 	if err != nil {
-		slog.Error("create consumer", "subjectFilter", subjectFilter, "err", err)
 		return nil, fmt.Errorf("create ephemeral consumer for %q: %w", subjectFilter, err)
 	}
 	defer func() {
 		_ = stream.DeleteConsumer(context.Background(), cons.CachedInfo().Name)
 	}()
 
-	batch, err := cons.FetchNoWait(limit)
-	if err != nil {
-		return nil, fmt.Errorf("fetch messages for %q: %w", subjectFilter, err)
+	// No filter: startSeq is already at the tail, one batch is enough.
+	if subjectFilter == "" {
+		batch, err := cons.FetchNoWait(limit)
+		if err != nil {
+			return nil, fmt.Errorf("fetch messages for %q: %w", subjectFilter, err)
+		}
+		msgs, err := collectBatch(batch)
+		if err != nil {
+			return msgs, fmt.Errorf("read batch for %q: %w", subjectFilter, err)
+		}
+		return msgs, nil
 	}
 
-	var messages []Message
+	// With filter: read until a short batch (end of stream), keeping the
+	// previous and current batches. A short batch means we've reached the end.
+	var prevBatch, lastBatch []Message
+	var lastRead uint64
+	for {
+		batch, err := cons.FetchNoWait(limit)
+		if err != nil {
+			return nil, fmt.Errorf("fetch messages for %q: %w", subjectFilter, err)
+		}
+		msgs, err := collectBatch(batch)
+		if err != nil {
+			return msgs, fmt.Errorf("read batch for %q: %w", subjectFilter, err)
+		}
+		if len(msgs) == 0 {
+			break
+		}
+		if last := msgs[len(msgs)-1].Sequence; last > lastRead {
+			lastRead = last
+		}
+		prevBatch = lastBatch
+		lastBatch = msgs
+		if lastRead >= lastSeq {
+			break
+		}
+	}
+
+	return append(prevBatch, lastBatch...), nil
+}
+
+// collectBatch drains a batch into []Message, skipping messages without metadata.
+func collectBatch(batch jetstream.MessageBatch) ([]Message, error) {
+	var msgs []Message
 	for msg := range batch.Messages() {
 		meta, err := msg.Metadata()
 		if err != nil {
 			continue
 		}
-		messages = append(messages, Message{
+		msgs = append(msgs, Message{
 			Sequence:  meta.Sequence.Stream,
 			Subject:   msg.Subject(),
 			Timestamp: meta.Timestamp,
 			Data:      msg.Data(),
 		})
 	}
-	if err := batch.Error(); err != nil {
-		return messages, fmt.Errorf("read message batch for %q: %w", subjectFilter, err)
-	}
+	return msgs, batch.Error()
+}
 
-	return messages, nil
+func sortNewestFirst(msgs []Message) {
+	sort.Slice(msgs, func(i, j int) bool {
+		return msgs[i].Timestamp.After(msgs[j].Timestamp)
+	})
 }

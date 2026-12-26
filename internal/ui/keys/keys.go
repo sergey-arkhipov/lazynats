@@ -16,6 +16,8 @@ type GlobalKeyMap struct {
 	Help       key.Binding
 	New        key.Binding
 	Delete     key.Binding
+
+	Connections key.Binding
 }
 
 // DefaultGlobal — default key set.
@@ -52,6 +54,10 @@ func DefaultGlobal() GlobalKeyMap {
 		New: key.NewBinding(
 			key.WithKeys("n"),
 			key.WithHelp("n", "create"),
+		),
+		Connections: key.NewBinding(
+			key.WithKeys("s"),
+			key.WithHelp("s", "server"),
 		),
 		Delete: key.NewBinding(
 			key.WithKeys("d"),

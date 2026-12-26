@@ -91,7 +91,7 @@ func TestFetchLastMessages_LimitsPolicy(t *testing.T) {
 	for i, m := range msgs {
 		seqs[i] = m.Sequence
 	}
-	want := []uint64{3, 4, 5}
+	want := []uint64{5, 4, 3}
 	if !slices.Equal(seqs, want) {
 		t.Errorf("sequences = %v, want %v", seqs, want)
 	}
@@ -117,7 +117,7 @@ func TestFetchLastMessages_WorkQueuePolicy(t *testing.T) {
 	for i, m := range msgs {
 		seqs[i] = m.Sequence
 	}
-	want := []uint64{2, 3}
+	want := []uint64{3, 2}
 	if !slices.Equal(seqs, want) {
 		t.Errorf("sequences = %v, want %v", seqs, want)
 	}
@@ -141,10 +141,10 @@ func TestFetchLastMessages_DefaultLimit(t *testing.T) {
 	if len(msgs) != 50 {
 		t.Fatalf("expected default limit 50, got %d", len(msgs))
 	}
-	if msgs[0].Sequence != 11 {
+	if msgs[0].Sequence != 60 {
 		t.Errorf("first sequence = %d, want 11", msgs[0].Sequence)
 	}
-	if msgs[49].Sequence != 60 {
+	if msgs[49].Sequence != 11 {
 		t.Errorf("last sequence = %d, want 60", msgs[49].Sequence)
 	}
 }
@@ -259,7 +259,7 @@ func TestFetchLastMessages_InterestPolicy(t *testing.T) {
 	for i, m := range msgs {
 		seqs[i] = m.Sequence
 	}
-	want := []uint64{2, 3}
+	want := []uint64{3, 2}
 	if !slices.Equal(seqs, want) {
 		t.Errorf("sequences = %v, want %v", seqs, want)
 	}

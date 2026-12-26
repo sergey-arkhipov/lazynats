@@ -22,16 +22,22 @@ type Options struct {
 	natsclient.Options
 }
 
-// Run is the entry point for cmd/lazynats/main.go.
-func Run(opts Options) error {
+// Run is the entry point for cmd/lazynats/main.go. Extra program options
+// let tests replace the terminal.
+func Run(opts Options, programOpts ...tea.ProgramOption) error {
 	deps, err := Setup(opts)
 	if err != nil {
 		return err
 	}
-	defer deps.Client.Close()
-
-	p := tea.NewProgram(deps.Model, tea.WithAltScreen())
-	if _, err := p.Run(); err != nil {
+	p := tea.NewProgram(deps.Model, append([]tea.ProgramOption{tea.WithAltScreen()}, programOpts...)...)
+	final, err := p.Run()
+	// The connection may have been switched, so close the current one.
+	if m, ok := final.(root.Model); ok {
+		m.Client().Close()
+	} else {
+		deps.Client.Close()
+	}
+	if err != nil {
 		return fmt.Errorf("run tui: %w", err)
 	}
 	return nil
@@ -65,16 +71,32 @@ func Setup(opts Options) (*Dependencies, error) {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	natsOpts := opts.Options
-	natsOpts.URL = cfg.NatsURL
-	client, err := natsclient.Connect(ctx, natsOpts)
-	if err != nil {
-		return nil, fmt.Errorf("connect to nats %q: %w", cfg.NatsURL, err)
+	// The --jwt token applies to the startup server only: it must not be
+	// sent to other servers picked later.
+	dial := func(conn config.Connection) (*natsclient.Client, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		o := natsclient.Options{URL: conn.URL, JWT: conn.Token, ConfigPath: opts.Options.ConfigPath}
+		if conn.URL == cfg.NatsURL && opts.JWT != "" {
+			o.JWT = opts.JWT
+		}
+		return natsclient.Connect(ctx, o)
 	}
 
-	m := root.New(client, th)
+	conns := cfg.ConnectionList()
+	var start config.Connection
+	for _, c := range conns {
+		if c.URL == cfg.NatsURL {
+			start = c
+			break
+		}
+	}
+	client, err := dial(start)
+	if err != nil {
+		return nil, fmt.Errorf("connect to nats %q: %w", natsclient.RedactURL(cfg.NatsURL), err)
+	}
+
+	m := root.New(client, th).WithConnections(conns, start.URL, dial)
 
 	return &Dependencies{
 		Cfg:    cfg,

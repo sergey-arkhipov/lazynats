@@ -1,4 +1,4 @@
-// The streamsview package implements the "Streams" tab: a list of streams on the left,
+// Package streamsview package implements the "Streams" tab: a list of streams on the left,
 // and the subjects of the selected stream on the right. Pressing Enter on a subject
 // replaces the right panel with a view of the latest messages (contentview); Esc goes back.
 package streamsview
@@ -82,11 +82,13 @@ func (i subjectItem) FilterValue() string { return i.subject }
 // --- messages ----------------------------------------------------------
 
 type streamsLoadedMsg struct {
+	gen   int
 	items []natsclient.StreamSummary
 	err   error
 }
 
 type messagesLoadedMsg struct {
+	gen     int
 	stream  string
 	subject string
 	items   []natsclient.Message
@@ -94,12 +96,14 @@ type messagesLoadedMsg struct {
 }
 
 type streamInfoLoadedMsg struct {
+	gen  int
 	name string
 	info *jetstream.StreamInfo
 	err  error
 }
 
 type streamConsumersLoadedMsg struct {
+	gen          int
 	name         string
 	consumerInfo []natsclient.ConsumerInfo
 	err          error
@@ -140,10 +144,7 @@ func (d subjectDelegate) Render(w io.Writer, m list.Model, index int, item list.
 		return
 	}
 
-	width := m.Width() - 4
-	if width < 1 {
-		width = 1
-	}
+	width := max(m.Width()-4, 1)
 
 	lines := wrapTwoLines(si.subject, width)
 
@@ -174,6 +175,8 @@ type Model struct {
 
 	loadingMessages bool
 	err             error
+
+	gen int // connection generation
 }
 
 // New  Streams model tab
@@ -191,12 +194,14 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	streams.SetShowStatusBar(false)
 	streams.SetFilteringEnabled(true)
 	streams.Styles.Title = th.Title
+	streams.DisableQuitKeybindings()
 
 	subjects := list.New(nil, newSubjectDelegate(th), 0, 0)
 	subjects.Title = "Subjects"
 	subjects.SetShowStatusBar(false)
 	subjects.SetFilteringEnabled(true)
 	subjects.Styles.Title = th.Title
+	subjects.DisableQuitKeybindings()
 
 	return Model{
 		client:   client,
@@ -222,46 +227,46 @@ func (m *Model) ResetFilter() {
 }
 
 func (m Model) loadStreamsCmd() tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 
 		items, err := client.ListStreams(ctx)
-		return streamsLoadedMsg{items: items, err: err}
+		return streamsLoadedMsg{gen: gen, items: items, err: err}
 	}
 }
 
 func (m Model) loadMessagesCmd(stream, subject string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), fetchMessagesTTL)
 		defer cancel()
 
 		items, err := client.FetchLastMessages(ctx, stream, subject, messagesLimit)
-		return messagesLoadedMsg{stream: stream, subject: subject, items: items, err: err}
+		return messagesLoadedMsg{gen: gen, stream: stream, subject: subject, items: items, err: err}
 	}
 }
 
 func (m Model) loadStreamInfoCmd(name string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 
 		info, err := client.StreamInfo(ctx, name)
-		return streamInfoLoadedMsg{name: name, info: info, err: err}
+		return streamInfoLoadedMsg{gen: gen, name: name, info: info, err: err}
 	}
 }
 
 func (m Model) loadStreamConsumersCmd(name string) tea.Cmd {
-	client := m.client
+	client, gen := m.client, m.gen
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 
 		consumers, err := client.ConsumerList(ctx, name)
-		return streamConsumersLoadedMsg{name: name, consumerInfo: consumers, err: err}
+		return streamConsumersLoadedMsg{gen: gen, name: name, consumerInfo: consumers, err: err}
 	}
 }
 
@@ -286,13 +291,7 @@ func (m *Model) SetSize(width, height int) {
 	}
 
 	m.layout = layoutHorizontal
-	left := width / listRatio
-	if left < minListWidth+frameW {
-		left = minListWidth + frameW
-	}
-	if left > maxListWidth+frameW {
-		left = maxListWidth + frameW
-	}
+	left := min(max(width/listRatio, minListWidth+frameW), maxListWidth+frameW)
 	right := width - left
 
 	m.streams.SetSize(left-frameW, height-frameH)
@@ -332,10 +331,17 @@ func (m Model) SelectedStreamName() (string, bool) {
 	return sel.summary.Name, true
 }
 
+// SetGeneration tags later loads, so that results requested through a
+// previous connection are ignored.
+func (m *Model) SetGeneration(gen int) { m.gen = gen }
+
 // Update model
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case streamsLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -349,9 +355,16 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, m.refreshSubjectsForSelection()
 
 	case messagesLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		m.loadingMessages = false
 		if msg.err != nil {
-			m.err = msg.err
+			// Не передаем ошибку в модель, рендерим здесь.
+			// m.err = msg.err
+			errText := m.theme.Danger.Width(m.width).Render("Error: " + msg.err.Error())
+			body := errText + "\n\n"
+			m.content.SetContent(msg.subject, subtitleForMessages(msg.stream, len(msg.items)), body)
 			return m, nil
 		}
 		m.err = nil
@@ -359,6 +372,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case streamInfoLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -368,6 +384,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case streamConsumersLoadedMsg:
+		if msg.gen != m.gen {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -639,9 +658,6 @@ func wrapTwoLines(s string, width int) string {
 		return first + "\n" + string(rest)
 	}
 	const ellipsis = "…"
-	tail := width - lipgloss.Width(ellipsis)
-	if tail < 0 {
-		tail = 0
-	}
+	tail := max(width-lipgloss.Width(ellipsis), 0)
 	return first + "\n" + string(rest[:tail]) + ellipsis
 }

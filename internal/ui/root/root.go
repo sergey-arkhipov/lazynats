@@ -1,525 +1,295 @@
-// Package root is the root tea.Model of the application: Streams/Buckets tabs,
-// status bar, create/delete modals and overall layout.
+// Package root is the root tea.Model of the application: tab switching,
+// global hotkeys, the active dialog and overall layout.
+//
+// Root only routes messages and composes the screen. The rest lives elsewhere:
+//   - streamsview, bucketsview: tab contents, create/delete dialogs, hints;
+//   - tab: the Page interface that every tab implements;
+//   - modal: dialogs that keep their own state and react to the answer;
+//   - connswitch: the server list and background dialing;
+//   - statusbar: connection status and key hints.
 package root
 
 import (
-	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	bkey "github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"lazynats/internal/config"
 	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/bucketsview"
+	"lazynats/internal/ui/connswitch"
 	"lazynats/internal/ui/keys"
 	"lazynats/internal/ui/modal"
 	"lazynats/internal/ui/statusbar"
 	"lazynats/internal/ui/streamsview"
+	"lazynats/internal/ui/tab"
 	"lazynats/internal/ui/theme"
 )
 
-const actionTimeout = 10 * time.Second
-
-// contentChrome is the number of rows taken by the tab header and status bar.
+// contentChrome is the number of rows reserved around the tab content
+// for the tab header, the banner and the status bar.
 const contentChrome = 5
 
-// Tab is the active top-level tab.
-type Tab int
+// tabCount must match the number of pages returned by newPages.
+const tabCount = 2
 
-// Tab 	- enum
-const (
-	TabStreams Tab = iota
-	TabBuckets
-)
-
-// String returns the tab name.
-func (t Tab) String() string {
-	switch t {
-	case TabStreams:
-		return "Streams"
-	case TabBuckets:
-		return "Buckets"
-	default:
-		return "?"
-	}
-}
-
-// modalKind is the currently open modal (if any).
-type modalKind int
-
-const (
-	modalNone modalKind = iota
-	modalCreateStream
-	modalCreateBucket
-	modalDeleteStream
-	modalDeleteBucket
-)
-
-// actionDoneMsg is the result of a create/delete command to NATS.
-type actionDoneMsg struct {
-	tab     Tab
-	err     error
-	success string // banner text on success
-}
-
-// Model is the root application model.
+// Model is the root application model. Bubble Tea passes it by value:
+// Update works on a copy and returns it.
 type Model struct {
-	client *natsclient.Client
-	theme  theme.Theme
-	global keys.GlobalKeyMap
+	client *natsclient.Client // current connection, replaced on server switch
+	theme  theme.Theme        // colors and styles, shared with all children
+	global keys.GlobalKeyMap  // hotkeys that work on every tab
 
-	tab     Tab
-	streams streamsview.Model
-	buckets bucketsview.Model
-	status  statusbar.Model
+	pages  [tabCount]tab.Page // top-level tabs, in header order
+	active int                // index of the visible tab in pages
+	status statusbar.Model    // bottom bar
+	dialog modal.Dialog       // open modal window, nil if none
+	conns  connswitch.Model   // server switching, zero value = disabled
+	gen    int                // connection generation, drops stale results
 
-	modal        modalKind
-	confirm      modal.ConfirmModel
-	form         modal.FormModel
-	deleteTarget string // stream/bucket name awaiting deletion confirmation
+	banner       string // one-line message above the status bar
+	bannerDanger bool   // true if the banner reports an error
 
-	banner       string
-	bannerDanger bool
-
-	width  int
-	height int
+	width, height int // terminal size from the last tea.WindowSizeMsg
 }
 
 // New builds the root model from an established NATS connection.
 func New(client *natsclient.Client, th theme.Theme) Model {
 	m := Model{
-		client:  client,
-		theme:   th,
-		global:  keys.DefaultGlobal(),
-		tab:     TabStreams,
-		streams: streamsview.New(client, th),
-		buckets: bucketsview.New(client, th),
-		status:  statusbar.New(th),
-		modal:   modalNone,
+		client: client,
+		theme:  th,
+		global: keys.DefaultGlobal(),
+		pages:  newPages(client, th, 0),
+		status: statusbar.New(th),
 	}
 	m.status.SetConnection(true, client.ConnectedURL())
-	m.updateHints()
 	return m
 }
 
-// Init starts loading data for both tabs.
-func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.streams.Init(), m.buckets.Init())
+// newPages creates the tabs for a connection. It is called at startup and
+// after every server switch.
+func newPages(client *natsclient.Client, th theme.Theme, gen int) [tabCount]tab.Page {
+	return [tabCount]tab.Page{
+		streamsview.NewPage(client, th, gen),
+		bucketsview.NewPage(client, th, gen),
+	}
 }
 
-// Update is the main message dispatcher.
+// WithConnections enables switching between servers.
+func (m Model) WithConnections(conns []config.Connection, currentURL string, dial connswitch.DialFunc) Model {
+	m.conns = connswitch.New(m.theme, conns, currentURL, dial)
+	return m
+}
+
+// Client returns the current NATS client.
+func (m Model) Client() *natsclient.Client { return m.client }
+
+// Init starts loading data for all tabs.
+func (m Model) Init() tea.Cmd {
+	var cmds []tea.Cmd
+	for _, p := range m.pages {
+		cmds = append(cmds, p.Init())
+	}
+	return tea.Batch(cmds...)
+}
+
+// Update is the main message dispatcher. A case that returns ends processing;
+// a case that falls out of the switch also reaches the dialog and all tabs.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	// Terminal resized: pass the new size to every child.
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.status.SetWidth(msg.Width)
-		m.confirm.SetSize(msg.Width, msg.Height)
-		m.form.SetSize(msg.Width, msg.Height)
-
-		contentHeight := msg.Height - contentChrome
-		contentHeight = max(contentHeight, 0)
-
-		m.streams.SetSize(msg.Width, contentHeight)
-		m.buckets.SetSize(msg.Width, contentHeight)
-		return m, nil
-
-	case modal.FormSubmittedMsg:
-		return m.handleFormSubmitted(msg)
-
-	case modal.FormCancelledMsg:
-		m.closeModal()
-		return m, nil
-
-	case modal.ConfirmResultMsg:
-		return m.handleConfirmResult(msg)
-
-	case actionDoneMsg:
-		if msg.err != nil {
-			m.banner = msg.err.Error()
-			m.bannerDanger = true
-			return m, nil
+		if m.dialog != nil {
+			m.dialog = m.dialog.Resize(msg.Width, msg.Height)
 		}
-		m.banner = msg.success
-		m.bannerDanger = false
-		switch msg.tab {
-		case TabStreams:
-			return m, m.streams.Init()
-		case TabBuckets:
-			return m, m.buckets.Init()
-		}
+		m.resizePages()
 		return m, nil
 
+	// Key press.
 	case tea.KeyMsg:
-		if m.modal != modalNone {
-			return m.updateModal(msg)
+		// Keys go to exactly one receiver: the dialog, a global hotkey
+		// or the active tab.
+		if m.dialog != nil {
+			return m, m.updateDialog(msg)
 		}
-		if !m.currentFiltering() {
-			// esc outside content mode is a no-op (never quits).
-			// In content mode esc is passed to tabs where it returns to the list.
-			if msg.String() == "esc" && !m.inContentMode() && !m.currentHasActiveFilter() {
-				return m, nil
-			}
-			switch {
-			case bkey.Matches(msg, m.global.Quit):
-				return m, tea.Quit
-			case bkey.Matches(msg, m.global.NextTab):
-				m.tab = (m.tab + 1) % 2
-				m.banner = ""
-				m.updateHints()
-				return m, nil
-			case bkey.Matches(msg, m.global.PrevTab):
-				m.tab = (m.tab + 1) % 2
-				m.banner = ""
-				m.updateHints()
-				return m, nil
-			case bkey.Matches(msg, m.global.Refresh):
-				// Reset filter
-				switch m.tab {
-				case TabStreams:
-					m.streams.ResetFilter()
-				case TabBuckets:
-					m.buckets.ResetFilter()
-				}
-				return m, m.refreshCurrentTab()
-			case bkey.Matches(msg, m.global.New):
-				return m.openCreateModal()
-			case bkey.Matches(msg, m.global.Delete):
-				return m.openDeleteModal()
+		if !m.pages[m.active].Filtering() {
+			if cmd, handled := m.handleGlobalKey(msg); handled {
+				return m, cmd
 			}
 		}
-	}
+		var cmd tea.Cmd
+		m.pages[m.active], cmd = m.pages[m.active].Update(msg)
+		return m, cmd
 
-	// While a modal is open all remaining messages (including cursor blink
-	// ticks) must reach the modal, not the lists.
-	if m.modal != modalNone {
-		return m.updateModal(msg)
-	}
+	// A server was chosen in the picker or typed in: dial it in the background.
+	case connswitch.RequestMsg:
+		m.banner, m.bannerDanger = fmt.Sprintf("Connecting to %s...", msg.Conn.Name), false
+		var cmd tea.Cmd
+		m.conns, cmd = m.conns.Dial(msg.Conn)
+		return m, cmd
 
-	var cmd1, cmd2 tea.Cmd
-	if keyMsg, ok := msg.(tea.KeyMsg); ok {
-		// Key events must only reach the active tab — otherwise both
-		// streamsview and bucketsview react to the same key (e.g. "/"
-		// would start filtering in both, even though only one is visible).
-		switch m.tab {
-		case TabStreams:
-			m.streams, cmd1 = m.streams.Update(keyMsg)
-		case TabBuckets:
-			m.buckets, cmd2 = m.buckets.Update(keyMsg)
+	// Dialing finished, successfully or not.
+	case connswitch.ResultMsg:
+		return m, m.handleConnected(msg)
+
+	// Create/delete finished: show the outcome. No return here, because the
+	// tab that started the action still has to reload its list.
+	case tab.ActionDoneMsg:
+		if msg.Gen != m.gen {
+			return m, nil
 		}
-	} else {
-		// Non-key messages (async load results, ticks, etc.) are scoped
-		// by their own message type/payload, so it's safe — and for
-		// initial loads necessary — to forward them to both tabs.
-		m.streams, cmd1 = m.streams.Update(msg)
-		m.buckets, cmd2 = m.buckets.Update(msg)
+		m.banner, m.bannerDanger = msg.Success, false
+		if msg.Err != nil {
+			m.banner, m.bannerDanger = msg.Err.Error(), true
+		}
 	}
-	m.updateHints()
-	return m, tea.Batch(cmd1, cmd2)
-}
 
-// updateModal routes messages to the active modal.
-func (m Model) updateModal(msg tea.Msg) (tea.Model, tea.Cmd) {
-	var cmd tea.Cmd
-	switch m.modal {
-	case modalCreateStream, modalCreateBucket:
-		m.form, cmd = m.form.Update(msg)
-	case modalDeleteStream, modalDeleteBucket:
-		m.confirm, cmd = m.confirm.Update(msg)
+	// Everything else (load results, ticks, dialog answers) is scoped by
+	// message type, so it is safe to forward it to the dialog and all tabs.
+	cmds := []tea.Cmd{m.updateDialog(msg)}
+	for i := range m.pages {
+		var cmd tea.Cmd
+		m.pages[i], cmd = m.pages[i].Update(msg)
+		cmds = append(cmds, cmd)
 	}
-	return m, cmd
+	return m, tea.Batch(cmds...)
 }
 
-func (m *Model) closeModal() {
-	m.modal = modalNone
-	m.deleteTarget = ""
+// handleGlobalKey runs a global hotkey. It returns false for any other key,
+// which then goes to the active tab. The receiver is a pointer so that changes
+// stay in the copy of the model that Update returns.
+func (m *Model) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
+	switch {
+	case bkey.Matches(msg, m.global.Quit):
+		return tea.Quit, true
+	case bkey.Matches(msg, m.global.NextTab):
+		m.switchTab(1)
+	case bkey.Matches(msg, m.global.PrevTab):
+		m.switchTab(-1)
+	case bkey.Matches(msg, m.global.Refresh):
+		var cmd tea.Cmd
+		m.pages[m.active], cmd = m.pages[m.active].Refresh()
+		return cmd, true
+	case bkey.Matches(msg, m.global.Connections) && m.conns.Enabled():
+		m.open(m.conns.Dialog())
+	case bkey.Matches(msg, m.global.New):
+		m.open(m.pages[m.active].CreateDialog())
+	case bkey.Matches(msg, m.global.Delete):
+		m.banner = ""
+		if d, ok := m.pages[m.active].DeleteDialog(); ok {
+			m.open(d)
+		}
+	default:
+		return nil, false
+	}
+	return nil, true
 }
 
-// openCreateModal opens a create form depending on the active tab.
-func (m Model) openCreateModal() (Model, tea.Cmd) {
+// switchTab moves delta tabs forward or back, wrapping around.
+func (m *Model) switchTab(delta int) {
+	m.active = (m.active + delta + tabCount) % tabCount
 	m.banner = ""
-	switch m.tab {
-	case TabStreams:
-		m.modal = modalCreateStream
-		m.form = modal.NewForm(m.theme, "New stream",
-			"tab — next field · enter — create · esc — cancel",
-			[]modal.FieldSpec{
-				{Label: "Name", Placeholder: "orders"},
-				{Label: "Subjects (comma separated)", Placeholder: "orders.*, orders.created"},
-			})
-	case TabBuckets:
-		m.modal = modalCreateBucket
-		m.form = modal.NewForm(m.theme, "New bucket (KV)",
-			"enter — create · esc — cancel",
-			[]modal.FieldSpec{
-				{Label: "Name", Placeholder: "config"},
-			})
-	default:
-		return m, nil
-	}
-	m.form.SetSize(m.width, m.height)
-	return m, nil
 }
 
-// openDeleteModal opens a delete confirmation for the currently selected
-// stream/bucket on the active tab. Does nothing if nothing is selected.
-func (m Model) openDeleteModal() (Model, tea.Cmd) {
+// open shows a dialog sized to the terminal and clears the banner.
+func (m *Model) open(d modal.Dialog) {
 	m.banner = ""
-	switch m.tab {
-	case TabStreams:
-		name, ok := m.streams.SelectedStreamName()
-		if !ok {
-			return m, nil
-		}
-		m.modal = modalDeleteStream
-		m.deleteTarget = name
-		m.confirm = modal.NewConfirm(m.theme, "Delete stream",
-			fmt.Sprintf("Stream %q will be deleted along with all messages. This action is irreversible.", name), true)
-	case TabBuckets:
-		name, ok := m.buckets.SelectedBucketName()
-		if !ok {
-			return m, nil
-		}
-		m.modal = modalDeleteBucket
-		m.deleteTarget = name
-		m.confirm = modal.NewConfirm(m.theme, "Delete bucket",
-			fmt.Sprintf("Bucket %q will be destroyed along with all keys. This action is irreversible.", name), true)
-	default:
-		return m, nil
-	}
-	m.confirm.SetSize(m.width, m.height)
-	return m, nil
+	m.dialog = d.Resize(m.width, m.height)
 }
 
-// handleFormSubmitted validates input and sends a create command to NATS.
-// On validation error the modal stays open with an error message.
-func (m Model) handleFormSubmitted(msg modal.FormSubmittedMsg) (tea.Model, tea.Cmd) {
-	switch m.modal {
-	case modalCreateStream:
-		name := msg.Values[0]
-		if name == "" {
-			m.form.SetError("Stream name cannot be empty")
-			return m, nil
-		}
-		var subjects []string
-		for _, s := range strings.Split(msg.Values[1], ",") {
-			s = strings.TrimSpace(s)
-			if s != "" {
-				subjects = append(subjects, s)
-			}
-		}
-		if len(subjects) == 0 {
-			m.form.SetError("At least one subject is required")
-			return m, nil
-		}
-		m.closeModal()
-		return m, m.createStreamCmd(name, subjects)
-
-	case modalCreateBucket:
-		name := msg.Values[0]
-		if name == "" {
-			m.form.SetError("Bucket name cannot be empty")
-			return m, nil
-		}
-		m.closeModal()
-		return m, m.createBucketCmd(name)
-	}
-	return m, nil
-}
-
-// handleConfirmResult executes (or cancels) a pending deletion.
-func (m Model) handleConfirmResult(msg modal.ConfirmResultMsg) (tea.Model, tea.Cmd) {
-	modalKind := m.modal
-	target := m.deleteTarget
-	m.closeModal()
-
-	if !msg.Confirmed {
-		return m, nil
-	}
-
-	switch modalKind {
-	case modalDeleteStream:
-		return m, m.deleteStreamCmd(target)
-	case modalDeleteBucket:
-		return m, m.deleteBucketCmd(target)
-	}
-	return m, nil
-}
-
-func (m Model) createStreamCmd(name string, subjects []string) tea.Cmd {
-	client := m.client
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
-		defer cancel()
-		err := client.CreateStream(ctx, name, subjects)
-		return actionDoneMsg{tab: TabStreams, err: err, success: fmt.Sprintf("Stream %q created", name)}
-	}
-}
-
-func (m Model) deleteStreamCmd(name string) tea.Cmd {
-	client := m.client
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
-		defer cancel()
-		err := client.DeleteStream(ctx, name)
-		return actionDoneMsg{tab: TabStreams, err: err, success: fmt.Sprintf("Stream %q deleted", name)}
-	}
-}
-
-func (m Model) createBucketCmd(name string) tea.Cmd {
-	client := m.client
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
-		defer cancel()
-		err := client.CreateBucket(ctx, name)
-		return actionDoneMsg{tab: TabBuckets, err: err, success: fmt.Sprintf("Bucket %q created", name)}
-	}
-}
-
-func (m Model) deleteBucketCmd(name string) tea.Cmd {
-	client := m.client
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
-		defer cancel()
-		err := client.DeleteBucket(ctx, name)
-		return actionDoneMsg{tab: TabBuckets, err: err, success: fmt.Sprintf("Bucket %q deleted", name)}
-	}
-}
-
-func (m Model) refreshCurrentTab() tea.Cmd {
-	switch m.tab {
-	case TabStreams:
-		return m.streams.Init()
-	case TabBuckets:
-		return m.buckets.Init()
-	default:
+// updateDialog passes a message to the open dialog, if any.
+// The dialog closes itself by returning nil.
+func (m *Model) updateDialog(msg tea.Msg) tea.Cmd {
+	if m.dialog == nil {
 		return nil
 	}
+	var cmd tea.Cmd
+	m.dialog, cmd = m.dialog.Update(msg)
+	return cmd
 }
 
-// currentFiltering reports whether the active tab is in filter input mode
-// (global hotkeys like q/tab must not be intercepted then).
-func (m Model) currentFiltering() bool {
-	switch m.tab {
-	case TabStreams:
-		return m.streams.Filtering()
-	case TabBuckets:
-		return m.buckets.Filtering()
-	default:
-		return false
+// resizePages gives every tab, visible or not, the area left for content.
+func (m *Model) resizePages() {
+	height := max(m.height-contentChrome, 0)
+	for i := range m.pages {
+		m.pages[i] = m.pages[i].Resize(m.width, height)
 	}
 }
 
-func (m Model) currentHasActiveFilter() bool {
-	switch m.tab {
-	case TabStreams:
-		return m.streams.HasActiveFilter()
-	case TabBuckets:
-		return m.buckets.HasActiveFilter()
-	default:
-		return false
+// handleConnected swaps the client. The old connection stays in use until
+// the new one succeeds.
+func (m *Model) handleConnected(msg connswitch.ResultMsg) tea.Cmd {
+	conns, fresh := m.conns.Accept(msg)
+	m.conns = conns
+	if !fresh {
+		return nil
 	}
+	if msg.Err != nil {
+		m.banner, m.bannerDanger = msg.Err.Error(), true
+		return nil
+	}
+
+	// Dialogs opened while dialing refer to the old server.
+	m.dialog = nil
+	m.client.Close()
+	m.client = msg.Client
+
+	// Fresh pages drop the lists, filters and content of the old server.
+	m.gen++
+	m.pages = newPages(m.client, m.theme, m.gen)
+	m.resizePages()
+
+	m.status.SetConnection(true, m.client.ConnectedURL())
+	m.banner, m.bannerDanger = fmt.Sprintf("Connected to %s", msg.Conn.Name), false
+	return m.Init()
 }
 
-// inContentMode reports whether the active tab is showing content view
-// (messages/key value) instead of a list.
-func (m Model) inContentMode() bool {
-	switch m.tab {
-	case TabStreams:
-		return m.streams.InContentMode()
-	case TabBuckets:
-		return m.buckets.InContentMode()
-	default:
-		return false
-	}
-}
-
-func (m *Model) updateHints() {
-	if m.modal != modalNone {
-		m.status.SetHints([]statusbar.Hint{
-			{Key: "esc", Action: "cancel"},
-		})
-		return
-	}
-	if m.inContentMode() {
-		m.status.SetHints([]statusbar.Hint{
-			{Key: "esc/h/←", Action: "back to list"},
-			{Key: "j/k", Action: "scroll"},
-			{Key: "y", Action: "copy all"},
-			{Key: "q", Action: "quit"},
-		})
-		return
-	}
-	m.status.SetHints([]statusbar.Hint{
-		{Key: "tab", Action: "switch tab"},
-		{Key: "i", Action: "info"},
-		{Key: "c", Action: "consumers"},
-		{Key: "n", Action: "create"},
-		{Key: "d", Action: "delete"},
-		{Key: "/", Action: "filter"},
-		{Key: "r", Action: "refresh"},
-		{Key: "q", Action: "quit"},
-	})
-}
-
-// View renders tabs, active tab content, banner, status bar,
-// or a modal on top of everything.
+// View renders tabs, active tab content, banner and status bar,
+// or a dialog on top of everything.
 func (m Model) View() string {
-	th := m.theme
-
-	tabsLine := renderTabs(th, m.tab)
-
-	var content string
-	switch m.tab {
-	case TabStreams:
-		content = m.streams.View()
-	case TabBuckets:
-		content = m.buckets.View()
+	if m.dialog != nil {
+		return m.dialog.View()
 	}
 
 	bannerLine := ""
 	if m.banner != "" {
-		style := th.Success
+		style := m.theme.Success
 		if m.bannerDanger {
-			style = th.Danger
+			style = m.theme.Danger
 		}
 		bannerLine = style.Padding(0, 1).Render(m.banner)
 	}
 
-	base := lipgloss.JoinVertical(lipgloss.Left,
-		tabsLine,
-		content,
-		bannerLine,
-		m.status.View(),
-	)
+	status := m.status // a copy: hints are derived from the active tab
+	status.SetHints(m.pages[m.active].Hints())
 
-	switch m.modal {
-	case modalCreateStream, modalCreateBucket:
-		return m.form.View()
-	case modalDeleteStream, modalDeleteBucket:
-		return m.confirm.View()
-	default:
-		return clampHeight(base, m.height)
-	}
+	return clampHeight(lipgloss.JoinVertical(lipgloss.Left,
+		m.renderTabs(),
+		m.pages[m.active].View(),
+		bannerLine,
+		status.View(),
+	), m.height)
 }
 
-func renderTabs(th theme.Theme, active Tab) string {
-	names := []Tab{TabStreams, TabBuckets}
-
-	var rendered []string
-	for _, t := range names {
-		style := th.Muted.Padding(0, 2)
-		if t == active {
-			style = th.Title.Padding(0, 2).Underline(true)
+// renderTabs draws the header line and highlights the active tab.
+func (m Model) renderTabs() string {
+	rendered := make([]string, len(m.pages))
+	for i, p := range m.pages {
+		style := m.theme.Muted.Padding(0, 2)
+		if i == m.active {
+			style = m.theme.Title.Padding(0, 2).Underline(true)
 		}
-		rendered = append(rendered, style.Render(t.String()))
+		rendered[i] = style.Render(p.Title())
 	}
-
 	return lipgloss.JoinHorizontal(lipgloss.Top, rendered...)
 }
 
+// clampHeight cuts off the bottom lines that do not fit into the terminal.
 func clampHeight(s string, height int) string {
 	if height <= 0 {
 		return s
