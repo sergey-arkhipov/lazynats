@@ -26,6 +26,7 @@ type fakeKVStatus struct {
 	ttl          time.Duration
 	backingStore string
 	isCompressed bool
+	limitTTL     time.Duration
 }
 
 func (f *fakeKVStatus) Bucket() string       { return f.bucket }
@@ -39,7 +40,7 @@ func (f *fakeKVStatus) IsCompressed() bool   { return f.isCompressed }
 func (f *fakeKVStatus) Config() jetstream.KeyValueConfig {
 	return jetstream.KeyValueConfig{Bucket: f.bucket}
 }
-func (f *fakeKVStatus) LimitMarkerTTL() time.Duration     { return 0 }
+func (f *fakeKVStatus) LimitMarkerTTL() time.Duration     { return f.limitTTL }
 func (f *fakeKVStatus) Metadata() map[string]string       { return nil }
 func (f *fakeKVStatus) StreamInfo() *jetstream.StreamInfo { return nil }
 
@@ -555,28 +556,73 @@ func TestSubtitleForValue(t *testing.T) {
 }
 
 func TestFormatBucketStatusNil(t *testing.T) {
-	if got := formatBucketStatus(nil); got != "(no data)" {
+	th := theme.Default()
+	if got := formatBucketStatus(th, nil); got != "(no data)" {
 		t.Errorf("formatBucketStatus(nil) = %q, want %q", got, "(no data)")
 	}
 }
 
 func TestFormatBucketStatus(t *testing.T) {
-	fs := &fakeKVStatus{
-		bucket:       "cfg",
-		values:       42,
-		bytes:        2048,
-		history:      3,
-		ttl:          time.Hour,
-		backingStore: "JetStream",
-		isCompressed: true,
+	tests := []struct {
+		name    string
+		status  *fakeKVStatus
+		wantIn  []string // подстроки, которые должны быть
+		wantNot []string // подстроки, которых быть не должно (по желанию)
+	}{
+		{
+			name: "per-key TTL disabled (limit marker TTL = 0)",
+			status: &fakeKVStatus{
+				bucket:       "cfg",
+				values:       42,
+				bytes:        2048,
+				history:      3,
+				ttl:          time.Hour,
+				backingStore: "JetStream",
+				isCompressed: true,
+				limitTTL:     0,
+			},
+			wantIn: []string{
+				"cfg", "42", "2.0 KB", "3", "1h0m0s", "JetStream", "true",
+				"Limit Marker TTL:", "0s",
+				"Per-Key TTL:", "disable",
+			},
+		},
+		{
+			name: "per-key TTL enabled (limit marker TTL > 0)",
+			status: &fakeKVStatus{
+				bucket:       "cfg",
+				values:       42,
+				bytes:        2048,
+				history:      3,
+				ttl:          time.Hour,
+				backingStore: "JetStream",
+				isCompressed: true,
+				limitTTL:     24 * time.Hour,
+			},
+			wantIn: []string{
+				"cfg", "42", "2.0 KB", "3", "1h0m0s", "JetStream", "true",
+				"Limit Marker TTL:", "24h0m0s",
+				"Per-Key TTL:", "enabled",
+			},
+		},
 	}
-	s := formatBucketStatus(fs)
 
-	wantParts := []string{"cfg", "42", "2048", "3", "1h0m0s", "JetStream", "true"}
-	for _, part := range wantParts {
-		if !strings.Contains(s, part) {
-			t.Errorf("status %q missing %q", s, part)
-		}
+	th := theme.Default()
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := formatBucketStatus(th, tt.status)
+			for _, part := range tt.wantIn {
+				if !strings.Contains(s, part) {
+					t.Errorf("status %q missing %q", s, part)
+				}
+			}
+			for _, part := range tt.wantNot {
+				if strings.Contains(s, part) {
+					t.Errorf("status %q unexpectedly contains %q", s, part)
+				}
+			}
+		})
 	}
 }
 
@@ -802,5 +848,35 @@ func TestUpdateKeysLoaded_NoBucketSelected(t *testing.T) {
 	newM, _ := m.Update(keysLoadedMsg{bucket: "anything", items: []string{"k1"}})
 	if len(newM.keysL.Items()) != 0 {
 		t.Errorf("expected no keys applied with nothing selected, got %d", len(newM.keysL.Items()))
+	}
+}
+
+func TestHumanizeBytes(t *testing.T) {
+	tests := []struct {
+		name string
+		in   uint64
+		want string
+	}{
+		{"zero", 0, "0 B"},
+		{"one byte", 1, "1 B"},
+		{"under 1KiB", 1023, "1023 B"},
+		{"exactly 1KiB", 1024, "1.0 KB"},
+		{"1.5KiB", 1536, "1.5 KB"},
+		{"under 1MiB", 1024*1024 - 1, "1024.0 KB"},
+		{"exactly 1MiB", 1024 * 1024, "1.0 MB"},
+		{"1.5MiB", 1024*1024 + 512*1024, "1.5 MB"},
+		{"exactly 1GiB", 1024 * 1024 * 1024, "1.0 GB"},
+		{"exactly 1TiB", 1024 * 1024 * 1024 * 1024, "1.0 TB"},
+		{"exactly 1PiB", 1024 * 1024 * 1024 * 1024 * 1024, "1.0 PB"},
+		{"exactly 1EiB", 1024 * 1024 * 1024 * 1024 * 1024 * 1024, "1.0 EB"},
+		{"max uint64", ^uint64(0), "16.0 EB"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := humanizeBytes(tt.in); got != tt.want {
+				t.Errorf("humanizeBytes(%d) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
 	}
 }

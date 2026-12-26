@@ -380,7 +380,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.err = nil
-		m.content.SetContent(msg.bucket, "Bucket Info · esc/h/← back · y copy", formatBucketStatus(msg.status))
+		m.content.SetContent(msg.bucket, "Bucket Info · esc/h/← back · y copy", formatBucketStatus(m.theme, msg.status))
 		return m, nil
 
 	case tea.KeyMsg:
@@ -553,19 +553,29 @@ func subtitleForValue(bucket string, e entrySnapshot) string {
 		bucket, e.revision, e.op, e.created.Format(time.RFC3339))
 }
 
-func formatBucketStatus(s jetstream.KeyValueStatus) string {
+func formatBucketStatus(th theme.Theme, s jetstream.KeyValueStatus) string {
 	if s == nil {
-		return "(no data)"
+		return th.Muted.Render("(no data)")
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Bucket:        %s\n", s.Bucket())
-	fmt.Fprintf(&b, "Values:        %d\n", s.Values())
-	fmt.Fprintf(&b, "Bytes:         %d\n", s.Bytes())
-	fmt.Fprintf(&b, "History:       %d\n", s.History())
-	fmt.Fprintf(&b, "TTL:           %s\n", s.TTL())
-	fmt.Fprintf(&b, "Backing Store: %s\n", s.BackingStore())
-	fmt.Fprintf(&b, "Compressed:    %t\n", s.IsCompressed())
+
+	b.WriteString(th.Section("Bucket: ----"))
+	b.WriteString(th.Row("Name:", s.Bucket()))
+	b.WriteString(th.Row("History:", fmt.Sprintf("%d", s.History())))
+	b.WriteString(th.BoolRow("Compressed:", s.IsCompressed()))
+	limitTTL := s.LimitMarkerTTL()
+	if limitTTL > 0 {
+		b.WriteString(th.Row("Limit Marker TTL:", limitTTL.String()))
+		b.WriteString(th.Row("Per-Key TTL:", "enabled"))
+	} else {
+		b.WriteString(th.Row("Limit Marker TTL:", "disabled"))
+		b.WriteString(th.Row("Per-Key TTL:", "disabled"))
+	}
+	b.WriteString(th.Row("Values:", fmt.Sprintf("%d", s.Values())))
+	b.WriteString(th.Row("Bytes:", humanizeBytes(s.Bytes())))
+	b.WriteString(th.Row("TTL:", s.TTL().String()))
+	b.WriteString(th.Row("Backing Store:", s.BackingStore()))
 
 	return b.String()
 }

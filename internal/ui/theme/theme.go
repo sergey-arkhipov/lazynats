@@ -123,7 +123,7 @@ func New(p Palette) Theme {
 			MarginTop(1),
 		Label: lipgloss.NewStyle().
 			Foreground(lipgloss.Color(p.Muted)).
-			Width(16), // фиксированная ширина колонки — ровное выравнивание
+			Width(18), // фиксированная ширина колонки — ровное выравнивание
 		Value: lipgloss.NewStyle().
 			Foreground(lipgloss.Color(p.Foreground)),
 	}
@@ -132,4 +132,27 @@ func New(p Palette) Theme {
 // Default return derault theme
 func Default() Theme {
 	return New(DefaultPalette())
+}
+
+// Row рендерит строку "Label:  Value\n" с выравниванием лейбла.
+func (t Theme) Row(label, value string) string {
+	return t.Label.Render(label) + t.Value.Render(value) + "\n"
+}
+
+// Section рендерит заголовок секции с переводом строки.
+func (t Theme) Section(title string) string {
+	return t.SectionHeader.Render(title) + "\n"
+}
+
+// Bool рендерит true/false в Success/Warning цвете.
+func (t Theme) Bool(v bool) string {
+	if v {
+		return t.Success.Render("true")
+	}
+	return t.Warning.Render("false")
+}
+
+// BoolRow — Bool + лейбл + перевод строки.
+func (t Theme) BoolRow(label string, v bool) string {
+	return t.Label.Render(label) + t.Bool(v) + "\n"
 }
