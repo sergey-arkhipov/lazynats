@@ -380,7 +380,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.err = nil
-		m.content.SetContent(msg.name, "Stream Info · esc/h/← back · y copy", formatStreamInfo(msg.info))
+		m.content.SetContent(msg.name, "Stream Info · esc/h/← back · y copy", formatStreamInfo(m.theme, msg.info))
 		return m, nil
 
 	case streamConsumersLoadedMsg:
@@ -586,28 +586,53 @@ func formatMessages(msgs []natsclient.Message) string {
 	return b.String()
 }
 
-func formatStreamInfo(info *jetstream.StreamInfo) string {
+func formatStreamInfo(th theme.Theme, info *jetstream.StreamInfo) string {
 	if info == nil {
-		return "(no data)"
+		return th.Muted.Render("(no data)")
 	}
 
 	cfg, st := info.Config, info.State
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Name:         %s\n", cfg.Name)
-	fmt.Fprintf(&b, "Subjects:     %s\n", strings.Join(cfg.Subjects, ", "))
-	fmt.Fprintf(&b, "Storage:      %s\n", cfg.Storage)
-	fmt.Fprintf(&b, "Retention:    %s\n", cfg.Retention)
-	fmt.Fprintf(&b, "Replicas:     %d\n", cfg.Replicas)
-	fmt.Fprintf(&b, "Max Age:      %s\n", cfg.MaxAge)
-	fmt.Fprintf(&b, "Max Msgs:     %d\n", cfg.MaxMsgs)
-	fmt.Fprintf(&b, "Max Bytes:    %d\n", cfg.MaxBytes)
-	b.WriteString("\n")
-	fmt.Fprintf(&b, "Messages:     %d\n", st.Msgs)
-	fmt.Fprintf(&b, "Bytes:        %d\n", st.Bytes)
-	fmt.Fprintf(&b, "First Seq:    %d  (%s)\n", st.FirstSeq, st.FirstTime.Format(time.RFC3339))
-	fmt.Fprintf(&b, "Last Seq:     %d  (%s)\n", st.LastSeq, st.LastTime.Format(time.RFC3339))
-	fmt.Fprintf(&b, "Consumers:    %d\n", st.Consumers)
+
+	// хелпер: "Label:  Value"
+	row := func(label, value string) {
+		b.WriteString(th.Label.Render(label) + th.Value.Render(value) + "\n")
+	}
+	// хелпер: bool → зелёный/жёлтый
+	boolVal := func(v bool) string {
+		if v {
+			return th.Success.Render("true")
+		}
+		return th.Warning.Render("false")
+	}
+
+	b.WriteString(th.SectionHeader.Render("Name / Subjects / Storage") + "\n")
+	row("Name:", cfg.Name)
+	row("Subjects:", strings.Join(cfg.Subjects, ", "))
+	row("Storage:", cfg.Storage.String())
+
+	b.WriteString(th.SectionHeader.Render("Options: ----") + "\n")
+	row("Retention:", cfg.Retention.String())
+	row("Replicas:", fmt.Sprintf("%d", cfg.Replicas))
+	b.WriteString(th.Label.Render("Direct Get:") + boolVal(cfg.AllowDirect) + "\n")
+	b.WriteString(th.Label.Render("Allow TTL:") + boolVal(cfg.AllowMsgTTL) + "\n")
+	b.WriteString(th.Label.Render("Allow Schedule:") + boolVal(cfg.AllowMsgSchedules) + "\n")
+	b.WriteString(th.Label.Render("Allow Counters:") + boolVal(cfg.AllowMsgCounter) + "\n")
+
+	b.WriteString(th.SectionHeader.Render("Limits: ----") + "\n")
+	row("Max Age:", cfg.MaxAge.String())
+	row("Max Msgs:", fmt.Sprintf("%d", cfg.MaxMsgs))
+	row("Max Msgs Size:", fmt.Sprintf("%d", cfg.MaxMsgSize))
+	row("Max Bytes:", fmt.Sprintf("%d", cfg.MaxBytes))
+
+	// Вот эта секция — теперь цветная
+	b.WriteString(th.SectionHeader.Render("State:  ----") + "\n")
+	row("Messages:", fmt.Sprintf("%d", st.Msgs))
+	row("Bytes:", fmt.Sprintf("%d", st.Bytes))
+	row("First Seq:", fmt.Sprintf("%d  (%s)", st.FirstSeq, st.FirstTime.Format(time.RFC3339)))
+	row("Last Seq:", fmt.Sprintf("%d  (%s)", st.LastSeq, st.LastTime.Format(time.RFC3339)))
+	row("Active Cons:", fmt.Sprintf("%d", st.Consumers))
 
 	return b.String()
 }

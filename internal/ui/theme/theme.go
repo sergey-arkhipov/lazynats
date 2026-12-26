@@ -1,4 +1,4 @@
-// The theme package centralizes all application colors and styles.
+// Package theme centralizes all application colors and styles.
 // The idea is for a designer to modify the Palette or an external YAML file
 // without touching component code—components request styles from the Theme
 // rather than defining lipgloss.Color values inline.
@@ -61,6 +61,11 @@ type Theme struct {
 	EntryName      lipgloss.Style
 	EntryNameMuted lipgloss.Style
 	EntryMeta      lipgloss.Style
+	// SectionHeader — "State: ----", "Limits: ----" и т.п.
+	SectionHeader lipgloss.Style
+	// Label / Value — колонки "Messages:" / "123"
+	Label lipgloss.Style
+	Value lipgloss.Style
 }
 
 // New  Theme from Palette.
@@ -112,6 +117,15 @@ func New(p Palette) Theme {
 		EntryMeta: lipgloss.NewStyle().
 			Foreground(lipgloss.Color(p.Muted)).
 			PaddingLeft(4),
+		SectionHeader: lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color(p.Accent)).
+			MarginTop(1),
+		Label: lipgloss.NewStyle().
+			Foreground(lipgloss.Color(p.Muted)).
+			Width(16), // фиксированная ширина колонки — ровное выравнивание
+		Value: lipgloss.NewStyle().
+			Foreground(lipgloss.Color(p.Foreground)),
 	}
 }
 
