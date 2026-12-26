@@ -194,12 +194,14 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	streams.SetShowStatusBar(false)
 	streams.SetFilteringEnabled(true)
 	streams.Styles.Title = th.Title
+	streams.DisableQuitKeybindings()
 
 	subjects := list.New(nil, newSubjectDelegate(th), 0, 0)
 	subjects.Title = "Subjects"
 	subjects.SetShowStatusBar(false)
 	subjects.SetFilteringEnabled(true)
 	subjects.Styles.Title = th.Title
+	subjects.DisableQuitKeybindings()
 
 	return Model{
 		client:   client,

@@ -83,7 +83,7 @@ func (m *Model) SetSize(width, height int) {
 }
 
 func (m *Model) setWrappedContent() {
-	content := highlightMixedContent(m.body)
+	content := highlightMixedContent(stripEmojiSelector(m.body))
 	if m.width > 0 {
 		m.vp.SetContent(hardWrap(content, m.width))
 	} else {
@@ -127,7 +127,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 func (m Model) headerBlock() string {
 	th := m.theme
 
-	titleLine := th.Title.Render(m.title)
+	titleLine := th.Title.Render(stripEmojiSelector(m.title))
 
 	var metaLine string
 	if m.subtitle != "" {
@@ -296,4 +296,12 @@ func hardWrap(s string, width int) string {
 	}
 	wordWrapped := lipgloss.NewStyle().Width(width).Render(s)
 	return wrap.String(wordWrapped, width)
+}
+
+// stripEmojiSelector removes U+FE0F (emoji presentation selector) before
+// display. With it, lipgloss counts "❤️" as 2 columns while many terminals
+// draw 1, which shifts the panel border. Without it both agree. The body
+// itself is not changed, so "y" copies the original text.
+func stripEmojiSelector(s string) string {
+	return strings.ReplaceAll(s, "\uFE0F", "")
 }

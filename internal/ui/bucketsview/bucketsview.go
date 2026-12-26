@@ -160,12 +160,14 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	buckets.SetShowStatusBar(false)
 	buckets.SetFilteringEnabled(true)
 	buckets.Styles.Title = th.Title
+	buckets.DisableQuitKeybindings()
 
 	keysL := list.New(nil, delegate, 0, 0)
 	keysL.Title = "Keys"
 	keysL.SetShowStatusBar(false)
 	keysL.SetFilteringEnabled(true)
 	keysL.Styles.Title = th.Title
+	keysL.DisableQuitKeybindings()
 
 	return Model{
 		client:  client,
@@ -540,6 +542,9 @@ func (m Model) View() string {
 		right = rightStyle.Render(m.keysL.View())
 	}
 
+	if m.layout == layoutVertical {
+		return lipgloss.JoinVertical(lipgloss.Left, left, right)
+	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 }
 

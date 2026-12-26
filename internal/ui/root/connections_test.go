@@ -10,6 +10,7 @@ import (
 
 	"lazynats/internal/config"
 	"lazynats/internal/natsclient"
+	"lazynats/internal/ui/tab"
 	"lazynats/internal/ui/theme"
 )
 
@@ -31,11 +32,12 @@ func TestSwitchConnection(t *testing.T) {
 	}
 	choose := func(m Model) Model {
 		m, _ = update(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
-		require.Equal(t, modalPickConnection, m.modal)
+		require.NotNil(t, m.dialog)
 		m, _ = update(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
 		m, cmd := update(m, tea.KeyMsg{Type: tea.KeyEnter})
-		m, cmd = update(m, cmd())
-		m, _ = update(m, cmd())
+		m, cmd = update(m, cmd()) // picker answer
+		m, cmd = update(m, cmd()) // connection request
+		m, _ = update(m, cmd())   // dial result
 		return m
 	}
 
@@ -47,9 +49,9 @@ func TestSwitchConnection(t *testing.T) {
 	dialErr = nil
 	m = choose(m)
 	assert.NotSame(t, old, m.Client())
-	assert.Equal(t, conns[1].URL, m.currentURL)
+	assert.Equal(t, conns[1].URL, m.conns.Current())
 	assert.Equal(t, 1, m.gen)
 
-	m, _ = update(m, actionDoneMsg{gen: 0, err: errors.New("stale")})
+	m, _ = update(m, tab.ActionDoneMsg{Gen: 0, Err: errors.New("stale")})
 	assert.NotEqual(t, "stale", m.banner)
 }

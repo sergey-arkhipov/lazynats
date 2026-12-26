@@ -46,7 +46,7 @@ func TestBackgroundTabLoadsData(t *testing.T) {
 	newM, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m = newM.(Model)
 
-	bucketCmd := m.buckets.Init()
+	bucketCmd := m.pages[1].Init()
 	msg := bucketCmd()
 
 	newM, _ = m.Update(msg)
@@ -55,8 +55,8 @@ func TestBackgroundTabLoadsData(t *testing.T) {
 	newM, _ = rm.Update(tea.KeyMsg{Type: tea.KeyTab})
 	rm = newM.(Model)
 
-	if rm.tab != TabBuckets {
-		t.Fatalf("tab = %v, want TabBuckets", rm.tab)
+	if rm.active != 1 {
+		t.Fatalf("active = %d, want 1", rm.active)
 	}
 
 	out := rm.View()
@@ -74,7 +74,7 @@ func TestRefreshLoadsCurrentTab(t *testing.T) {
 	newM, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m = newM.(Model)
 
-	m.tab = TabBuckets
+	m.active = 1
 
 	newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
 	if cmd == nil {
@@ -101,7 +101,7 @@ func TestRefreshClearsActiveFilterAndReloadsItems(t *testing.T) {
 	m := New(client, theme.Default())
 	newM, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m = newM.(Model)
-	m.tab = TabBuckets
+	m.active = 1
 
 	// initial load
 	newM, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
