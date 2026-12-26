@@ -581,7 +581,7 @@ func formatMessages(msgs []natsclient.Message) string {
 		b.WriteString(strings.Repeat("-", 40))
 		b.WriteString("\n")
 		// Format JSON
-		data := contentview.PrettifyJSON(m.Data)
+		data := format.PrettifyJSON(m.Data)
 		b.Write(data)
 	}
 	return b.String()

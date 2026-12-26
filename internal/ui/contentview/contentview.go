@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"lazynats/internal/ui/format"
 	"lazynats/internal/ui/theme"
 
 	"github.com/atotto/clipboard"
@@ -16,7 +17,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/reflow/wrap"
 )
 
 // CopyResultMsg — the result of an attempt to copy content to the
@@ -83,9 +83,9 @@ func (m *Model) SetSize(width, height int) {
 }
 
 func (m *Model) setWrappedContent() {
-	content := highlightMixedContent(stripEmojiSelector(m.body))
+	content := highlightMixedContent(format.StripEmojiSelector(m.body))
 	if m.width > 0 {
-		m.vp.SetContent(hardWrap(content, m.width))
+		m.vp.SetContent(format.HardWrap(content, m.width))
 	} else {
 		m.vp.SetContent(content)
 	}
@@ -127,7 +127,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 func (m Model) headerBlock() string {
 	th := m.theme
 
-	titleLine := th.Title.Render(stripEmojiSelector(m.title))
+	titleLine := th.Title.Render(format.StripEmojiSelector(m.title))
 
 	var metaLine string
 	if m.subtitle != "" {
@@ -146,7 +146,7 @@ func (m Model) headerBlock() string {
 	}
 
 	if m.width > 0 {
-		block = hardWrap(block, m.width)
+		block = format.HardWrap(block, m.width)
 	}
 
 	return block
@@ -163,7 +163,7 @@ func (m Model) View() string {
 
 // SetBytes [TODO:description]
 func (m *Model) SetBytes(title, subtitle string, data []byte) {
-	m.SetContent(title, subtitle, string(PrettifyJSON(data)))
+	m.SetContent(title, subtitle, string(format.PrettifyJSON(data)))
 }
 
 func dividerLine(width int) string {
@@ -181,28 +181,11 @@ func highlightMixedContent(input string) string {
 	lines := strings.Split(input, "\n")
 	for i, line := range lines {
 		trimmed := strings.TrimLeft(line, " \t")
-		if isJSONLine(trimmed) {
+		if format.IsJSONLine(trimmed) {
 			lines[i] = highlightJSONLine(line)
 		}
 	}
 	return strings.Join(lines, "\n")
-}
-
-func isJSONLine(s string) bool {
-	if len(s) == 0 {
-		return false
-	}
-	switch s[0] {
-	case '{', '[', '"', '}', ']':
-		return true
-	}
-	if (s[0] >= '0' && s[0] <= '9') || s[0] == '-' {
-		return true
-	}
-	if strings.HasPrefix(s, "true") || strings.HasPrefix(s, "false") || strings.HasPrefix(s, "null") {
-		return true
-	}
-	return false
 }
 
 func highlightJSONLine(line string) string {
@@ -283,25 +266,4 @@ func highlightJSONLine(line string) string {
 	}
 
 	return out.String()
-}
-
-// hardWrap first does normal word-wrap (break on spaces), then forces a
-// character-level break on any line that's still too wide — this covers
-// unbroken tokens like NATS subjects or long URLs that have no spaces
-// for lipgloss's word-wrap to break on. ANSI-aware, so JSON syntax
-// highlighting in the body survives wrapping intact.
-func hardWrap(s string, width int) string {
-	if width <= 0 {
-		return s
-	}
-	wordWrapped := lipgloss.NewStyle().Width(width).Render(s)
-	return wrap.String(wordWrapped, width)
-}
-
-// stripEmojiSelector removes U+FE0F (emoji presentation selector) before
-// display. With it, lipgloss counts "❤️" as 2 columns while many terminals
-// draw 1, which shifts the panel border. Without it both agree. The body
-// itself is not changed, so "y" copies the original text.
-func stripEmojiSelector(s string) string {
-	return strings.ReplaceAll(s, "\uFE0F", "")
 }
