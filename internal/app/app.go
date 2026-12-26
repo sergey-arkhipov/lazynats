@@ -22,13 +22,14 @@ type Options struct {
 	natsclient.Options
 }
 
-// Run is the entry point for cmd/lazynats/main.go.
-func Run(opts Options) error {
+// Run is the entry point for cmd/lazynats/main.go. Extra program options
+// let tests replace the terminal.
+func Run(opts Options, programOpts ...tea.ProgramOption) error {
 	deps, err := Setup(opts)
 	if err != nil {
 		return err
 	}
-	p := tea.NewProgram(deps.Model, tea.WithAltScreen())
+	p := tea.NewProgram(deps.Model, append([]tea.ProgramOption{tea.WithAltScreen()}, programOpts...)...)
 	final, err := p.Run()
 	// The connection may have been switched, so close the current one.
 	if m, ok := final.(root.Model); ok {
