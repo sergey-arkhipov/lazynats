@@ -595,22 +595,26 @@ func TestFormatMessagesEmpty(t *testing.T) {
 }
 
 func TestFormatStreamInfoNil(t *testing.T) {
-	if got := formatStreamInfo(nil); got != "(no data)" {
+	th := theme.Default()
+	if got := formatStreamInfo(th, nil); got != "(no data)" {
 		t.Errorf("got %q, want %q", got, "(no data)")
 	}
 }
 
 func TestFormatStreamInfo(t *testing.T) {
+	th := theme.Default()
 	info := &jetstream.StreamInfo{
 		Config: jetstream.StreamConfig{
-			Name:      "s1",
-			Subjects:  []string{"foo.>"},
-			Storage:   jetstream.FileStorage,
-			Retention: jetstream.LimitsPolicy,
-			Replicas:  1,
-			MaxAge:    time.Hour,
-			MaxMsgs:   1000,
-			MaxBytes:  1024,
+			Name:        "s1",
+			Subjects:    []string{"foo.>"},
+			Storage:     jetstream.FileStorage,
+			Retention:   jetstream.LimitsPolicy,
+			Replicas:    1,
+			MaxAge:      time.Hour,
+			MaxMsgs:     1000,
+			MaxBytes:    1024,
+			AllowDirect: true,
+			AllowMsgTTL: false,
 		},
 		State: jetstream.StreamState{
 			Msgs:      10,
@@ -622,8 +626,8 @@ func TestFormatStreamInfo(t *testing.T) {
 			Consumers: 2,
 		},
 	}
-	s := formatStreamInfo(info)
-	wantParts := []string{"s1", "foo.>", "File", "Limits", "1", "10", "512", "Consumers"}
+	s := formatStreamInfo(th, info)
+	wantParts := []string{"s1", "foo.>", "File", "Limits", "1", "10", "512", "Cons", "true", "false"}
 	for _, p := range wantParts {
 		if !strings.Contains(s, p) {
 			t.Errorf("status %q missing %q", s, p)

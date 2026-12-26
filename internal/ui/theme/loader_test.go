@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
@@ -122,6 +123,12 @@ selection_fg: "#aaaaaa"
 			Warning:     "#888888",
 			SelectionBg: "#999999",
 			SelectionFg: "#aaaaaa",
+			// JSON-поля не заданы в YAML → берутся из DefaultPalette()
+			JSONKey:  DefaultPalette().JSONKey,
+			JSONStr:  DefaultPalette().JSONStr,
+			JSONNum:  DefaultPalette().JSONNum,
+			JSONLit:  DefaultPalette().JSONLit,
+			JSONPunc: DefaultPalette().JSONPunc,
 		}
 
 		if !reflect.DeepEqual(th.Palette, want) {
@@ -190,12 +197,42 @@ selection_fg: "#aaaaaa"
 			t.Errorf("Title foreground = %v, want %v", got, want)
 		}
 	})
+
+	t.Run("read error", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		path := filepath.Join(tmpDir, "theme.yaml")
+		if err := os.WriteFile(path, []byte("accent: \"#deadbe\""), 0o644); err != nil {
+			t.Fatalf("write file: %v", err)
+		}
+		// Убираем права на чтение
+		if err := os.Chmod(path, 0o000); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+		// На случай, если тест упадёт — вернём права в cleanup
+		t.Cleanup(func() {
+			_ = os.Chmod(path, 0o644)
+		})
+
+		th, err := Load(path)
+		if err == nil {
+			t.Fatal("expected error for unreadable file")
+		}
+		if !strings.Contains(err.Error(), "read theme") {
+			t.Errorf("error = %q, want it to contain %q", err.Error(), "read theme")
+		}
+		if !themesEqual(th, Default()) {
+			t.Error("expected Default() theme on read error")
+		}
+	})
 }
 
-// themesEqual compares two Themes by rendering all styles.
-// If this is also used in theme_test.go, move it to a separate helper file.
+// themesEqual compares two Themes by Palette, JSONPalette, and by rendering
+// all styles. Move to a shared helper file if used by multiple test files.
 func themesEqual(a, b Theme) bool {
 	if !reflect.DeepEqual(a.Palette, b.Palette) {
+		return false
+	}
+	if !reflect.DeepEqual(a.JSONPalette(), b.JSONPalette()) {
 		return false
 	}
 	styles := []struct {
@@ -214,6 +251,12 @@ func themesEqual(a, b Theme) bool {
 		{"Danger", a.Danger, b.Danger},
 		{"Success", a.Success, b.Success},
 		{"Warning", a.Warning, b.Warning},
+		{"EntryName", a.EntryName, b.EntryName},
+		{"EntryNameMuted", a.EntryNameMuted, b.EntryNameMuted},
+		{"EntryMeta", a.EntryMeta, b.EntryMeta},
+		{"SectionHeader", a.SectionHeader, b.SectionHeader},
+		{"Label", a.Label, b.Label},
+		{"Value", a.Value, b.Value},
 	}
 	for _, s := range styles {
 		if s.a.Render("x") != s.b.Render("x") {

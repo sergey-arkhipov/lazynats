@@ -26,204 +26,6 @@ func TestMain(m *testing.M) {
 }
 
 // ---------------------------------------------------------------------
-// PrettifyJSON
-// ---------------------------------------------------------------------
-
-func TestPrettifyJSON(t *testing.T) {
-	cases := []struct {
-		name string
-		in   []byte
-		want string
-	}{
-		{"empty", []byte{}, ""},
-		{"plain text", []byte("hello"), "hello"},
-		{"invalid json", []byte(`{a:1}`), `{a:1}`},
-		{"object", []byte(`{"a":1}`), "{\n  \"a\": 1\n}"},
-		{"array", []byte(`[1,2]`), "[\n  1,\n  2\n]"},
-		{"nested", []byte(`{"x":{"y":"z"}}`), "{\n  \"x\": {\n    \"y\": \"z\"\n  }\n}"},
-		{"no html escape", []byte(`{"url":"a&b"}`), "{\n  \"url\": \"a&b\"\n}"},
-		{"string literal", []byte(`"hi"`), "\"hi\""},
-		{"number literal", []byte(`42`), "42"},
-		{"bool literal", []byte(`true`), "true"},
-		{"null literal", []byte(`null`), "null"},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := string(PrettifyJSON(c.in))
-			if got != c.want {
-				t.Errorf("PrettifyJSON(%q)\n got: %q\nwant: %q", c.in, got, c.want)
-			}
-		})
-	}
-}
-
-// ---------------------------------------------------------------------
-// isJSONLine
-// ---------------------------------------------------------------------
-
-func TestIsJSONLine(t *testing.T) {
-	cases := []struct {
-		name string
-		in   string
-		want bool
-	}{
-		{"empty", "", false},
-		{"object open", `{"a":1}`, true},
-		{"array open", `[1,2,3]`, true},
-		{"string", `"hello"`, true},
-		{"object close only", `}`, true},
-		{"array close only", `]`, true},
-		{"positive int", `42`, true},
-		{"negative int", `-42`, true},
-		{"float", `3.14`, true},
-		{"true literal", `true`, true},
-		{"false literal", `false`, true},
-		{"null literal", `null`, true},
-		{"plain word", `hello`, false},
-		{"plain sentence", `just some log line`, false},
-		{"word starting with t but not true", `testing`, false},
-		{"word starting with f but not false", `foobar`, false},
-		{"word starting with n but not null", `nothing`, false},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := isJSONLine(c.in); got != c.want {
-				t.Errorf("isJSONLine(%q) = %v, want %v", c.in, got, c.want)
-			}
-		})
-	}
-}
-
-// ---------------------------------------------------------------------
-// highlightJSONLine
-// ---------------------------------------------------------------------
-
-func TestHighlightJSONLine_PreservesVisibleText(t *testing.T) {
-	in := `  "name": "value", "count": 42, "ok": true, "bad": false, "missing": null`
-	got := stripANSI(highlightJSONLine(in))
-	if got != in {
-		t.Errorf("visible text changed after highlighting.\n got: %q\nwant: %q", got, in)
-	}
-}
-
-func TestHighlightJSONLine_KeyVsStringDistinction(t *testing.T) {
-	in := `{"name": "value", "nested": {"k": "v"}}`
-	got := stripANSI(highlightJSONLine(in))
-	if got != in {
-		t.Errorf("visible text changed after highlighting.\n got: %q\nwant: %q", got, in)
-	}
-}
-
-func TestHighlightJSONLine_EscapedQuotesInString(t *testing.T) {
-	in := `"he said \"hi\""`
-	got := stripANSI(highlightJSONLine(in))
-	if got != in {
-		t.Errorf("escaped quotes not preserved.\n got: %q\nwant: %q", got, in)
-	}
-}
-
-func TestHighlightJSONLine_NumbersWithExponent(t *testing.T) {
-	in := `-1.5e-10`
-	got := stripANSI(highlightJSONLine(in))
-	if got != in {
-		t.Errorf("exponent number not preserved.\n got: %q\nwant: %q", got, in)
-	}
-}
-
-func TestHighlightJSONLine_UnterminatedString(t *testing.T) {
-	in := `"unterminated`
-	got := stripANSI(highlightJSONLine(in))
-	if got != in {
-		t.Errorf("visible text changed on unterminated string.\n got: %q\nwant: %q", got, in)
-	}
-}
-
-// ---------------------------------------------------------------------
-// highlightMixedContent
-// ---------------------------------------------------------------------
-
-func TestHighlightMixedContent_LeavesPlainLinesUntouched(t *testing.T) {
-	in := "connected to nats\nsome plain log line"
-	got := highlightMixedContent(in)
-	if got != in {
-		t.Errorf("plain (non-JSON) lines were modified.\n got: %q\nwant: %q", got, in)
-	}
-}
-
-func TestHighlightMixedContent_TimestampLineIsTreatedAsJSONLike(t *testing.T) {
-	in := "2024-01-01T00:00:00Z connected to nats"
-	got := stripANSI(highlightMixedContent(in))
-	if got != in {
-		t.Errorf("visible text changed for timestamp-like line.\n got: %q\nwant: %q", got, in)
-	}
-}
-
-func TestHighlightMixedContent_HighlightsOnlyJSONLines(t *testing.T) {
-	in := "plain prefix line\n{\"a\": 1}\nanother plain line"
-	got := highlightMixedContent(in)
-	lines := strings.Split(got, "\n")
-	if len(lines) != 3 {
-		t.Fatalf("expected 3 lines, got %d: %v", len(lines), lines)
-	}
-	if lines[0] != "plain prefix line" {
-		t.Errorf("first plain line changed: %q", lines[0])
-	}
-	if lines[2] != "another plain line" {
-		t.Errorf("third plain line changed: %q", lines[2])
-	}
-	if stripANSI(lines[1]) != `{"a": 1}` {
-		t.Errorf("json line visible text changed: %q", stripANSI(lines[1]))
-	}
-	if lines[1] == `{"a": 1}` {
-		t.Errorf("expected JSON line to contain styling codes, got raw: %q", lines[1])
-	}
-}
-
-func TestHighlightMixedContent_LeadingWhitespaceStillDetected(t *testing.T) {
-	in := `    {"indented": true}`
-	got := highlightMixedContent(in)
-	if stripANSI(got) != in {
-		t.Errorf("indented JSON line visible text changed.\n got: %q\nwant: %q", stripANSI(got), in)
-	}
-}
-
-func TestHighlightMixedContent_EmptyInput(t *testing.T) {
-	if got := highlightMixedContent(""); got != "" {
-		t.Errorf("expected empty output for empty input, got %q", got)
-	}
-}
-
-// ---------------------------------------------------------------------
-// dividerLine
-// ---------------------------------------------------------------------
-
-func TestDividerLine(t *testing.T) {
-	cases := []struct {
-		width int
-		want  int
-	}{
-		{10, 10},
-		{1, 1},
-		{0, 1},
-		{-5, 1},
-	}
-	for _, c := range cases {
-		got := dividerLine(c.width)
-		if len(got) != c.want {
-			t.Errorf("dividerLine(%d) length = %d, want %d", c.width, len(got), c.want)
-		}
-		for _, ch := range got {
-			if ch != '-' {
-				t.Errorf("dividerLine(%d) contains non-'-' rune: %q", c.width, got)
-				break
-			}
-		}
-	}
-}
-
-// ---------------------------------------------------------------------
 // Model: SetContent / SetBytes / Body
 // ---------------------------------------------------------------------
 
@@ -476,5 +278,34 @@ func TestModel_View_NoSubtitleNoExtraSpacing(t *testing.T) {
 	}
 	if len(lines) < 2 || !strings.Contains(stripANSI(lines[1]), "---") {
 		t.Errorf("expected second line to be the divider when subtitle/notice are empty, got: %q", lines)
+	}
+}
+
+func TestHeaderBlock_WrapsTitle(t *testing.T) {
+	m := Model{
+		theme: theme.Default(),
+		title: "eskcht.aminam.523c2a16-2556-4860-a0ee-bd9ca1ef0a50.operator.robot.command.transfer",
+		width: 40,
+	}
+	got := m.headerBlock()
+	for i, line := range strings.Split(got, "\n") {
+		if w := lipgloss.Width(line); w > 40 {
+			t.Errorf("line %d width %d > 40: %q", i, w, line)
+		}
+	}
+}
+
+func TestHeaderBlock_WrapsMeta(t *testing.T) {
+	m := Model{
+		theme:    theme.Default(),
+		title:    "t",
+		subtitle: "stream=Client-chats-eskcht-aminam · 1 msg · esc/h/← back · y copy",
+		width:    30,
+	}
+	got := m.headerBlock()
+	for i, line := range strings.Split(got, "\n") {
+		if w := lipgloss.Width(line); w > 30 {
+			t.Errorf("line %d width %d > 30: %q", i, w, line)
+		}
 	}
 }

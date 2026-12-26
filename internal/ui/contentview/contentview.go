@@ -7,8 +7,8 @@ package contentview
 
 import (
 	"strings"
-	"unicode"
 
+	"lazynats/internal/ui/format"
 	"lazynats/internal/ui/theme"
 
 	"github.com/atotto/clipboard"
@@ -16,7 +16,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/reflow/wrap"
 )
 
 // CopyResultMsg — the result of an attempt to copy content to the
@@ -83,9 +82,12 @@ func (m *Model) SetSize(width, height int) {
 }
 
 func (m *Model) setWrappedContent() {
-	content := highlightMixedContent(stripEmojiSelector(m.body))
+	content := format.HighlightMixedContent(
+		format.StripEmojiSelector(m.body),
+		m.theme.JSONPalette(),
+	)
 	if m.width > 0 {
-		m.vp.SetContent(hardWrap(content, m.width))
+		m.vp.SetContent(format.HardWrap(content, m.width))
 	} else {
 		m.vp.SetContent(content)
 	}
@@ -127,181 +129,49 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 func (m Model) headerBlock() string {
 	th := m.theme
 
-	titleLine := th.Title.Render(stripEmojiSelector(m.title))
+	wrapStyle := func(style lipgloss.Style, text string) string {
+		if text == "" {
+			return ""
+		}
+		if m.width > 0 {
+			text = format.HardWrap(text, m.width)
+		}
+		lines := strings.Split(text, "\n")
+		for i, line := range lines {
+			lines[i] = style.Render(line)
+		}
+		return strings.Join(lines, "\n")
+	}
+
+	titleLine := wrapStyle(th.Title, format.StripEmojiSelector(m.title))
 
 	var metaLine string
 	if m.subtitle != "" {
-		metaLine = th.Muted.Render(m.subtitle)
+		metaLine = wrapStyle(th.Muted, m.subtitle)
 	}
 	if m.notice != "" {
 		if metaLine != "" {
 			metaLine += "  "
 		}
-		metaLine += th.Success.Render(m.notice)
+		metaLine += wrapStyle(th.Success, m.notice)
 	}
 
-	block := titleLine
-	if metaLine != "" {
-		block = lipgloss.JoinVertical(lipgloss.Left, titleLine, metaLine)
+	if metaLine == "" {
+		return titleLine
 	}
-
-	if m.width > 0 {
-		block = hardWrap(block, m.width)
-	}
-
-	return block
+	return lipgloss.JoinVertical(lipgloss.Left, titleLine, metaLine)
 }
 
 // View renders the header and the scrollable content.
 func (m Model) View() string {
 	return lipgloss.JoinVertical(lipgloss.Left,
 		m.headerBlock(),
-		m.theme.Muted.Render(dividerLine(m.width)),
+		m.theme.Muted.Render(format.DividerLine(m.width)),
 		m.vp.View(),
 	)
 }
 
 // SetBytes [TODO:description]
 func (m *Model) SetBytes(title, subtitle string, data []byte) {
-	m.SetContent(title, subtitle, string(PrettifyJSON(data)))
-}
-
-func dividerLine(width int) string {
-	if width <= 0 {
-		width = 1
-	}
-	line := make([]byte, width)
-	for i := range line {
-		line[i] = '-'
-	}
-	return string(line)
-}
-
-func highlightMixedContent(input string) string {
-	lines := strings.Split(input, "\n")
-	for i, line := range lines {
-		trimmed := strings.TrimLeft(line, " \t")
-		if isJSONLine(trimmed) {
-			lines[i] = highlightJSONLine(line)
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-func isJSONLine(s string) bool {
-	if len(s) == 0 {
-		return false
-	}
-	switch s[0] {
-	case '{', '[', '"', '}', ']':
-		return true
-	}
-	if (s[0] >= '0' && s[0] <= '9') || s[0] == '-' {
-		return true
-	}
-	if strings.HasPrefix(s, "true") || strings.HasPrefix(s, "false") || strings.HasPrefix(s, "null") {
-		return true
-	}
-	return false
-}
-
-func highlightJSONLine(line string) string {
-	keyStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#7EE787"))  // green
-	strStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#A5D6FF"))  // cyan
-	numStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#79C0FF"))  // blue
-	litStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#FF7B72"))  // red
-	puncStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#C9D1D9")) // gray
-
-	var out strings.Builder
-	i := 0
-	for i < len(line) {
-		ch := line[i]
-
-		if ch == ' ' || ch == '\t' {
-			out.WriteByte(ch)
-			i++
-			continue
-		}
-
-		if ch == '"' {
-			j := i + 1
-			for j < len(line) {
-				if line[j] == '\\' && j+1 < len(line) {
-					j += 2
-				} else if line[j] == '"' {
-					j++
-					break
-				} else {
-					j++
-				}
-			}
-			token := line[i:j]
-			k := j
-			for k < len(line) && (line[k] == ' ' || line[k] == '\t') {
-				k++
-			}
-			if k < len(line) && line[k] == ':' {
-				out.WriteString(keyStyle.Render(token))
-			} else {
-				out.WriteString(strStyle.Render(token))
-			}
-			i = j
-			continue
-		}
-
-		if (ch >= '0' && ch <= '9') || ch == '-' {
-			j := i
-			if ch == '-' {
-				j++
-			}
-			for j < len(line) && (unicode.IsDigit(rune(line[j])) || line[j] == '.' || line[j] == 'e' || line[j] == 'E' || line[j] == '+' || line[j] == '-') {
-				j++
-			}
-			out.WriteString(numStyle.Render(line[i:j]))
-			i = j
-			continue
-		}
-
-		if strings.HasPrefix(line[i:], "true") {
-			out.WriteString(litStyle.Render("true"))
-			i += 4
-			continue
-		}
-		if strings.HasPrefix(line[i:], "false") {
-			out.WriteString(litStyle.Render("false"))
-			i += 5
-			continue
-		}
-		if strings.HasPrefix(line[i:], "null") {
-			out.WriteString(litStyle.Render("null"))
-			i += 4
-			continue
-		}
-
-		out.WriteString(puncStyle.Render(string(ch)))
-		i++
-	}
-
-	return out.String()
-}
-
-// hardWrap first does normal word-wrap (break on spaces), then forces a
-// character-level break on any line that's still too wide — this covers
-// unbroken tokens like NATS subjects or long URLs that have no spaces
-// for lipgloss's word-wrap to break on. ANSI-aware, so JSON syntax
-// highlighting in the body survives wrapping intact.
-func hardWrap(s string, width int) string {
-	if width <= 0 {
-		return s
-	}
-	wordWrapped := lipgloss.NewStyle().Width(width).Render(s)
-	return wrap.String(wordWrapped, width)
-}
-
-// stripEmojiSelector removes U+FE0F (emoji presentation selector) before
-// display. With it, lipgloss counts "❤️" as 2 columns while many terminals
-// draw 1, which shifts the panel border. Without it both agree. The body
-// itself is not changed, so "y" copies the original text.
-func stripEmojiSelector(s string) string {
-	return strings.ReplaceAll(s, "\uFE0F", "")
+	m.SetContent(title, subtitle, string(format.PrettifyJSON(data)))
 }

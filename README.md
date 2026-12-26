@@ -1,9 +1,10 @@
 <a id="top-en"></a>
+
 # lazynats
 
 **English** | [Русский](#top-ru)
 
-![coverage](https://img.shields.io/badge/coverage-90.2%25-brightgreen)
+![coverage](https://img.shields.io/badge/coverage-97.1%25-brightgreen)
 ![build](https://github.com/sergey-arkhipov/lazynats/actions/workflows/ci.yml/badge.svg)
 ![release](https://img.shields.io/github/v/release/sergey-arkhipov/lazynats)
 ![license](https://img.shields.io/github/license/sergey-arkhipov/lazynats)
@@ -15,7 +16,7 @@ Two tabs — **Streams** and **Buckets (KV)** — with a list on the left
 
 ![lazynats main window](docs/screenshot.png)
 
-> *Laziness is the engine of progress.*
+> _Laziness is the engine of progress._
 > — unofficial motto of every automation script ever written
 
 ## Origins
@@ -123,6 +124,7 @@ go build -o lazynats .
 ## Key bindings
 
 List (Streams / Buckets):
+
 - `tab` — switch tab
 - `h` / `l` (or `←` / `→`) — left panel / open right panel
 - `j` / `k` (or `↑` / `↓`) — navigate list
@@ -134,6 +136,7 @@ List (Streams / Buckets):
 - `q` / `ctrl+c` — quit
 
 Content view (after `enter` / `l` on a subject or key):
+
 - `esc` / `h` / `←` — back to list
 - `j` / `k`, `pgup` / `pgdn` — scroll (bubbles/viewport)
 - `y` — copy all panel content to system clipboard
@@ -193,6 +196,7 @@ bilingual write-up.
 ---
 
 <a id="top-ru"></a>
+
 # lazynats (на русском)
 
 [English](#top-en) | **Русский**
@@ -204,7 +208,7 @@ TUI-клиент для NATS в духе lazygit / lazydocker, построен�
 
 ![главное окно lazynats](docs/screenshot.png)
 
-> *Лень — двигатель прогресса.*
+> _Лень — двигатель прогресса._
 > — неофициальный девиз каждого написанного скрипта автоматизации
 
 ## Предыстория
@@ -314,6 +318,7 @@ go build -o lazynats .
 ## Горячие клавиши
 
 Список (Streams / Buckets):
+
 - `tab` — переключение вкладки
 - `h` / `l` (или `←` / `→`) — левая панель / открыть правую панель
 - `j` / `k` (или `↑` / `↓`) — навигация по списку
@@ -325,6 +330,7 @@ go build -o lazynats .
 - `q` / `ctrl+c` — выход
 
 Панель содержимого (после `enter` / `l` на subject-е или ключе):
+
 - `esc` / `h` / `←` — назад к списку
 - `j` / `k`, `pgup` / `pgdn` — прокрутка (bubbles/viewport)
 - `y` — скопировать всё содержимое панели в системный буфер обмена

@@ -17,6 +17,7 @@ import (
 
 	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/contentview"
+	"lazynats/internal/ui/format"
 	"lazynats/internal/ui/keys"
 	"lazynats/internal/ui/theme"
 )
@@ -65,7 +66,7 @@ func (i bucketItem) Description() string {
 	if i.summary.Keys == 0 {
 		return "Empty KV bucket"
 	}
-	return fmt.Sprintf("%d keys · %s", i.summary.Keys, humanizeBytes(i.summary.Bytes))
+	return fmt.Sprintf("%d keys · %s", i.summary.Keys, format.Bytes(i.summary.Bytes))
 }
 func (i bucketItem) FilterValue() string { return i.summary.Name }
 
@@ -380,7 +381,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.err = nil
-		m.content.SetContent(msg.bucket, "Bucket Info · esc/h/← back · y copy", formatBucketStatus(msg.status))
+		m.content.SetContent(msg.bucket, "Bucket Info · esc/h/← back · y copy", formatBucketStatus(m.theme, msg.status))
 		return m, nil
 
 	case tea.KeyMsg:
@@ -553,33 +554,29 @@ func subtitleForValue(bucket string, e entrySnapshot) string {
 		bucket, e.revision, e.op, e.created.Format(time.RFC3339))
 }
 
-func formatBucketStatus(s jetstream.KeyValueStatus) string {
+func formatBucketStatus(th theme.Theme, s jetstream.KeyValueStatus) string {
 	if s == nil {
-		return "(no data)"
+		return th.Muted.Render("(no data)")
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "Bucket:        %s\n", s.Bucket())
-	fmt.Fprintf(&b, "Values:        %d\n", s.Values())
-	fmt.Fprintf(&b, "Bytes:         %d\n", s.Bytes())
-	fmt.Fprintf(&b, "History:       %d\n", s.History())
-	fmt.Fprintf(&b, "TTL:           %s\n", s.TTL())
-	fmt.Fprintf(&b, "Backing Store: %s\n", s.BackingStore())
-	fmt.Fprintf(&b, "Compressed:    %t\n", s.IsCompressed())
+
+	b.WriteString(th.Section("Bucket: ----"))
+	b.WriteString(th.Row("Name:", s.Bucket()))
+	b.WriteString(th.Row("History:", fmt.Sprintf("%d", s.History())))
+	b.WriteString(th.BoolRow("Compressed:", s.IsCompressed()))
+	limitTTL := s.LimitMarkerTTL()
+	if limitTTL > 0 {
+		b.WriteString(th.Row("Limit Marker TTL:", limitTTL.String()))
+		b.WriteString(th.Row("Per-Key TTL:", "enabled"))
+	} else {
+		b.WriteString(th.Row("Limit Marker TTL:", "disabled"))
+		b.WriteString(th.Row("Per-Key TTL:", "disabled"))
+	}
+	b.WriteString(th.Row("Values:", fmt.Sprintf("%d", s.Values())))
+	b.WriteString(th.Row("Bytes:", format.Bytes(s.Bytes())))
+	b.WriteString(th.Row("TTL:", s.TTL().String()))
+	b.WriteString(th.Row("Backing Store:", s.BackingStore()))
 
 	return b.String()
-}
-
-// humanizeBytes formats a byte count into a human-readable size.
-func humanizeBytes(b uint64) string {
-	const unit = 1024
-	if b < unit {
-		return fmt.Sprintf("%d B", b)
-	}
-	div, exp := uint64(unit), 0
-	for n := b / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
 }

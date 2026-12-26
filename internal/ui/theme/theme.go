@@ -1,10 +1,14 @@
-// The theme package centralizes all application colors and styles.
+// Package theme centralizes all application colors and styles.
 // The idea is for a designer to modify the Palette or an external YAML file
 // without touching component code—components request styles from the Theme
 // rather than defining lipgloss.Color values inline.
 package theme
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"lazynats/internal/ui/format"
+
+	"github.com/charmbracelet/lipgloss"
+)
 
 // Palette — a set of named colors. This is the minimum that can
 // be moved to an external config for the designer (see loader.go).
@@ -20,6 +24,11 @@ type Palette struct {
 	Warning     string `yaml:"warning"`
 	SelectionBg string `yaml:"selection_bg"`
 	SelectionFg string `yaml:"selection_fg"`
+	JSONKey     string `yaml:"json_key"`
+	JSONStr     string `yaml:"json_str"`
+	JSONNum     string `yaml:"json_num"`
+	JSONLit     string `yaml:"json_lit"`
+	JSONPunc    string `yaml:"json_punc"`
 }
 
 // DefaultPalette — default dark theme
@@ -36,6 +45,11 @@ func DefaultPalette() Palette {
 		Warning:     "#f9e2af",
 		SelectionBg: "#313244",
 		SelectionFg: "#cdd6f4",
+		JSONKey:     "#7EE787",
+		JSONStr:     "#A5D6FF",
+		JSONNum:     "#79C0FF",
+		JSONLit:     "#FF7B72",
+		JSONPunc:    "#C9D1D9",
 	}
 }
 
@@ -61,6 +75,11 @@ type Theme struct {
 	EntryName      lipgloss.Style
 	EntryNameMuted lipgloss.Style
 	EntryMeta      lipgloss.Style
+	// SectionHeader — "State: ----", "Limits: ----" и т.п.
+	SectionHeader lipgloss.Style
+	// Label / Value — колонки "Messages:" / "123"
+	Label lipgloss.Style
+	Value lipgloss.Style
 }
 
 // New  Theme from Palette.
@@ -112,10 +131,53 @@ func New(p Palette) Theme {
 		EntryMeta: lipgloss.NewStyle().
 			Foreground(lipgloss.Color(p.Muted)).
 			PaddingLeft(4),
+		SectionHeader: lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color(p.Accent)).
+			MarginTop(1),
+		Label: lipgloss.NewStyle().
+			Foreground(lipgloss.Color(p.Muted)).
+			Width(18), // фиксированная ширина колонки — ровное выравнивание
+		Value: lipgloss.NewStyle().
+			Foreground(lipgloss.Color(p.Foreground)),
 	}
 }
 
 // Default return derault theme
 func Default() Theme {
 	return New(DefaultPalette())
+}
+
+// Row рендерит строку "Label:  Value\n" с выравниванием лейбла.
+func (t Theme) Row(label, value string) string {
+	return t.Label.Render(label) + t.Value.Render(value) + "\n"
+}
+
+// Section рендерит заголовок секции с переводом строки.
+func (t Theme) Section(title string) string {
+	return t.SectionHeader.Render(title) + "\n"
+}
+
+// Bool рендерит true/false в Success/Warning цвете.
+func (t Theme) Bool(v bool) string {
+	if v {
+		return t.Success.Render("true")
+	}
+	return t.Warning.Render("false")
+}
+
+// BoolRow — Bool + лейбл + перевод строки.
+func (t Theme) BoolRow(label string, v bool) string {
+	return t.Label.Render(label) + t.Bool(v) + "\n"
+}
+
+// JSONPalette returns the color set for format.HighlightJSONLine.
+func (t Theme) JSONPalette() format.JSONPalette {
+	return format.JSONPalette{
+		Key:  t.Palette.JSONKey,
+		Str:  t.Palette.JSONStr,
+		Num:  t.Palette.JSONNum,
+		Lit:  t.Palette.JSONLit,
+		Punc: t.Palette.JSONPunc,
+	}
 }

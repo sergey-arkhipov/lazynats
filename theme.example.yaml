@@ -1,6 +1,10 @@
 # Example of an external theme. Specify the path to this file as `theme_path` in `config.yaml`
 # so that a designer can modify the palette without touching the Go code (see `internal/ui/theme/theme.go`).
+#
+# All fields are optional: missing keys fall back to DefaultPalette().
+# Colors are hex strings ("#rrggbb") or any lipgloss.Color-compatible value.
 
+# Base UI colors
 background: "#1e1e2e"
 foreground: "#cdd6f4"
 border: "#45475a"
@@ -12,3 +16,10 @@ success: "#a6e3a1"
 warning: "#f9e2af"
 selection_bg: "#313244"
 selection_fg: "#cdd6f4"
+
+# JSON syntax highlighting (used by format.HighlightJSONLine)
+json_key: "#7EE787" # object keys
+json_str: "#A5D6FF" # string values
+json_num: "#79C0FF" # numbers
+json_lit: "#FF7B72" # true / false / null
+json_punc: "#C9D1D9" # braces, brackets, commas, colons
