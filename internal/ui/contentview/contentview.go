@@ -6,6 +6,8 @@
 package contentview
 
 import (
+	"strings"
+
 	"lazynats/internal/ui/format"
 	"lazynats/internal/ui/theme"
 
@@ -127,29 +129,37 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 func (m Model) headerBlock() string {
 	th := m.theme
 
-	titleLine := th.Title.Render(format.StripEmojiSelector(m.title))
+	wrapStyle := func(style lipgloss.Style, text string) string {
+		if text == "" {
+			return ""
+		}
+		if m.width > 0 {
+			text = format.HardWrap(text, m.width)
+		}
+		lines := strings.Split(text, "\n")
+		for i, line := range lines {
+			lines[i] = style.Render(line)
+		}
+		return strings.Join(lines, "\n")
+	}
+
+	titleLine := wrapStyle(th.Title, format.StripEmojiSelector(m.title))
 
 	var metaLine string
 	if m.subtitle != "" {
-		metaLine = th.Muted.Render(m.subtitle)
+		metaLine = wrapStyle(th.Muted, m.subtitle)
 	}
 	if m.notice != "" {
 		if metaLine != "" {
 			metaLine += "  "
 		}
-		metaLine += th.Success.Render(m.notice)
+		metaLine += wrapStyle(th.Success, m.notice)
 	}
 
-	block := titleLine
-	if metaLine != "" {
-		block = lipgloss.JoinVertical(lipgloss.Left, titleLine, metaLine)
+	if metaLine == "" {
+		return titleLine
 	}
-
-	if m.width > 0 {
-		block = format.HardWrap(block, m.width)
-	}
-
-	return block
+	return lipgloss.JoinVertical(lipgloss.Left, titleLine, metaLine)
 }
 
 // View renders the header and the scrollable content.

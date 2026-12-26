@@ -280,3 +280,32 @@ func TestModel_View_NoSubtitleNoExtraSpacing(t *testing.T) {
 		t.Errorf("expected second line to be the divider when subtitle/notice are empty, got: %q", lines)
 	}
 }
+
+func TestHeaderBlock_WrapsTitle(t *testing.T) {
+	m := Model{
+		theme: theme.Default(),
+		title: "eskcht.aminam.523c2a16-2556-4860-a0ee-bd9ca1ef0a50.operator.robot.command.transfer",
+		width: 40,
+	}
+	got := m.headerBlock()
+	for i, line := range strings.Split(got, "\n") {
+		if w := lipgloss.Width(line); w > 40 {
+			t.Errorf("line %d width %d > 40: %q", i, w, line)
+		}
+	}
+}
+
+func TestHeaderBlock_WrapsMeta(t *testing.T) {
+	m := Model{
+		theme:    theme.Default(),
+		title:    "t",
+		subtitle: "stream=Client-chats-eskcht-aminam · 1 msg · esc/h/← back · y copy",
+		width:    30,
+	}
+	got := m.headerBlock()
+	for i, line := range strings.Split(got, "\n") {
+		if w := lipgloss.Width(line); w > 30 {
+			t.Errorf("line %d width %d > 30: %q", i, w, line)
+		}
+	}
+}
