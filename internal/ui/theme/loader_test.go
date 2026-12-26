@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
@@ -188,6 +189,33 @@ selection_fg: "#aaaaaa"
 		want := lipgloss.Color("#deadbe")
 		if got != want {
 			t.Errorf("Title foreground = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("read error", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		path := filepath.Join(tmpDir, "theme.yaml")
+		if err := os.WriteFile(path, []byte("accent: \"#deadbe\""), 0o644); err != nil {
+			t.Fatalf("write file: %v", err)
+		}
+		// Убираем права на чтение
+		if err := os.Chmod(path, 0o000); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+		// На случай, если тест упадёт — вернём права в cleanup
+		t.Cleanup(func() {
+			_ = os.Chmod(path, 0o644)
+		})
+
+		th, err := Load(path)
+		if err == nil {
+			t.Fatal("expected error for unreadable file")
+		}
+		if !strings.Contains(err.Error(), "read theme") {
+			t.Errorf("error = %q, want it to contain %q", err.Error(), "read theme")
+		}
+		if !themesEqual(th, Default()) {
+			t.Error("expected Default() theme on read error")
 		}
 	})
 }
