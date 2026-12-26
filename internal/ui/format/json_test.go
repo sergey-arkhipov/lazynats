@@ -90,7 +90,7 @@ func TestPrettifyJSON(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------
-// IsJSONLine
+// isJSONLine
 // ---------------------------------------------------------------------
 
 func TestIsJSONLine(t *testing.T) {
@@ -119,8 +119,8 @@ func TestIsJSONLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := IsJSONLine(tt.in); got != tt.want {
-				t.Errorf("IsJSONLine(%q) = %v, want %v", tt.in, got, tt.want)
+			if got := isJSONLine(tt.in); got != tt.want {
+				t.Errorf("isJSONLine(%q) = %v, want %v", tt.in, got, tt.want)
 			}
 		})
 	}

@@ -26,10 +26,10 @@ func PrettifyJSON(b []byte) []byte {
 	return bytes.TrimRight(buf.Bytes(), "\n")
 }
 
-// IsJSONLine reports whether s starts like a JSON value
+// isJSONLine reports whether s starts like a JSON value
 // (object, array, string, number, true/false/null).
 // It is a cheap heuristic, not a full parse.
-func IsJSONLine(s string) bool {
+func isJSONLine(s string) bool {
 	if len(s) == 0 {
 		return false
 	}
@@ -47,12 +47,12 @@ func IsJSONLine(s string) bool {
 }
 
 // HighlightMixedContent applies HighlightJSONLine to every line that
-// looks like JSON (see IsJSONLine). Non-JSON lines are preserved as-is.
+// looks like JSON (see isJSONLine). Non-JSON lines are preserved as-is.
 func HighlightMixedContent(input string, p JSONPalette) string {
 	lines := strings.Split(input, "\n")
 	for i, line := range lines {
 		trimmed := strings.TrimLeft(line, " \t")
-		if IsJSONLine(trimmed) {
+		if isJSONLine(trimmed) {
 			lines[i] = HighlightJSONLine(line, p)
 		}
 	}
