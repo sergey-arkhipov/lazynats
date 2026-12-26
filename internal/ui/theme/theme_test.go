@@ -20,6 +20,11 @@ func TestDefaultPalette(t *testing.T) {
 		Warning:     "#f9e2af",
 		SelectionBg: "#313244",
 		SelectionFg: "#cdd6f4",
+		JSONKey:     "#7EE787",
+		JSONStr:     "#A5D6FF",
+		JSONNum:     "#79C0FF",
+		JSONLit:     "#FF7B72",
+		JSONPunc:    "#C9D1D9",
 	}
 
 	got := DefaultPalette()

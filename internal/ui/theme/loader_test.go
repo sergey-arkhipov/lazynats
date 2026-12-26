@@ -123,6 +123,12 @@ selection_fg: "#aaaaaa"
 			Warning:     "#888888",
 			SelectionBg: "#999999",
 			SelectionFg: "#aaaaaa",
+			// JSON-поля не заданы в YAML → берутся из DefaultPalette()
+			JSONKey:  DefaultPalette().JSONKey,
+			JSONStr:  DefaultPalette().JSONStr,
+			JSONNum:  DefaultPalette().JSONNum,
+			JSONLit:  DefaultPalette().JSONLit,
+			JSONPunc: DefaultPalette().JSONPunc,
 		}
 
 		if !reflect.DeepEqual(th.Palette, want) {
@@ -220,10 +226,13 @@ selection_fg: "#aaaaaa"
 	})
 }
 
-// themesEqual compares two Themes by rendering all styles.
-// If this is also used in theme_test.go, move it to a separate helper file.
+// themesEqual compares two Themes by Palette, JSONPalette, and by rendering
+// all styles. Move to a shared helper file if used by multiple test files.
 func themesEqual(a, b Theme) bool {
 	if !reflect.DeepEqual(a.Palette, b.Palette) {
+		return false
+	}
+	if !reflect.DeepEqual(a.JSONPalette(), b.JSONPalette()) {
 		return false
 	}
 	styles := []struct {
@@ -242,6 +251,12 @@ func themesEqual(a, b Theme) bool {
 		{"Danger", a.Danger, b.Danger},
 		{"Success", a.Success, b.Success},
 		{"Warning", a.Warning, b.Warning},
+		{"EntryName", a.EntryName, b.EntryName},
+		{"EntryNameMuted", a.EntryNameMuted, b.EntryNameMuted},
+		{"EntryMeta", a.EntryMeta, b.EntryMeta},
+		{"SectionHeader", a.SectionHeader, b.SectionHeader},
+		{"Label", a.Label, b.Label},
+		{"Value", a.Value, b.Value},
 	}
 	for _, s := range styles {
 		if s.a.Render("x") != s.b.Render("x") {

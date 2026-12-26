@@ -6,9 +6,6 @@
 package contentview
 
 import (
-	"strings"
-	"unicode"
-
 	"lazynats/internal/ui/format"
 	"lazynats/internal/ui/theme"
 
@@ -83,7 +80,10 @@ func (m *Model) SetSize(width, height int) {
 }
 
 func (m *Model) setWrappedContent() {
-	content := highlightMixedContent(format.StripEmojiSelector(m.body))
+	content := format.HighlightMixedContent(
+		format.StripEmojiSelector(m.body),
+		m.theme.JSONPalette(),
+	)
 	if m.width > 0 {
 		m.vp.SetContent(format.HardWrap(content, m.width))
 	} else {
@@ -156,7 +156,7 @@ func (m Model) headerBlock() string {
 func (m Model) View() string {
 	return lipgloss.JoinVertical(lipgloss.Left,
 		m.headerBlock(),
-		m.theme.Muted.Render(dividerLine(m.width)),
+		m.theme.Muted.Render(format.DividerLine(m.width)),
 		m.vp.View(),
 	)
 }
@@ -164,106 +164,4 @@ func (m Model) View() string {
 // SetBytes [TODO:description]
 func (m *Model) SetBytes(title, subtitle string, data []byte) {
 	m.SetContent(title, subtitle, string(format.PrettifyJSON(data)))
-}
-
-func dividerLine(width int) string {
-	if width <= 0 {
-		width = 1
-	}
-	line := make([]byte, width)
-	for i := range line {
-		line[i] = '-'
-	}
-	return string(line)
-}
-
-func highlightMixedContent(input string) string {
-	lines := strings.Split(input, "\n")
-	for i, line := range lines {
-		trimmed := strings.TrimLeft(line, " \t")
-		if format.IsJSONLine(trimmed) {
-			lines[i] = highlightJSONLine(line)
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-func highlightJSONLine(line string) string {
-	keyStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#7EE787"))  // green
-	strStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#A5D6FF"))  // cyan
-	numStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#79C0FF"))  // blue
-	litStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#FF7B72"))  // red
-	puncStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#C9D1D9")) // gray
-
-	var out strings.Builder
-	i := 0
-	for i < len(line) {
-		ch := line[i]
-
-		if ch == ' ' || ch == '\t' {
-			out.WriteByte(ch)
-			i++
-			continue
-		}
-
-		if ch == '"' {
-			j := i + 1
-			for j < len(line) {
-				if line[j] == '\\' && j+1 < len(line) {
-					j += 2
-				} else if line[j] == '"' {
-					j++
-					break
-				} else {
-					j++
-				}
-			}
-			token := line[i:j]
-			k := j
-			for k < len(line) && (line[k] == ' ' || line[k] == '\t') {
-				k++
-			}
-			if k < len(line) && line[k] == ':' {
-				out.WriteString(keyStyle.Render(token))
-			} else {
-				out.WriteString(strStyle.Render(token))
-			}
-			i = j
-			continue
-		}
-
-		if (ch >= '0' && ch <= '9') || ch == '-' {
-			j := i
-			if ch == '-' {
-				j++
-			}
-			for j < len(line) && (unicode.IsDigit(rune(line[j])) || line[j] == '.' || line[j] == 'e' || line[j] == 'E' || line[j] == '+' || line[j] == '-') {
-				j++
-			}
-			out.WriteString(numStyle.Render(line[i:j]))
-			i = j
-			continue
-		}
-
-		if strings.HasPrefix(line[i:], "true") {
-			out.WriteString(litStyle.Render("true"))
-			i += 4
-			continue
-		}
-		if strings.HasPrefix(line[i:], "false") {
-			out.WriteString(litStyle.Render("false"))
-			i += 5
-			continue
-		}
-		if strings.HasPrefix(line[i:], "null") {
-			out.WriteString(litStyle.Render("null"))
-			i += 4
-			continue
-		}
-
-		out.WriteString(puncStyle.Render(string(ch)))
-		i++
-	}
-
-	return out.String()
 }

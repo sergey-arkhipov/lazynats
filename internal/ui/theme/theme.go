@@ -4,7 +4,11 @@
 // rather than defining lipgloss.Color values inline.
 package theme
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"lazynats/internal/ui/format"
+
+	"github.com/charmbracelet/lipgloss"
+)
 
 // Palette — a set of named colors. This is the minimum that can
 // be moved to an external config for the designer (see loader.go).
@@ -20,6 +24,11 @@ type Palette struct {
 	Warning     string `yaml:"warning"`
 	SelectionBg string `yaml:"selection_bg"`
 	SelectionFg string `yaml:"selection_fg"`
+	JSONKey     string `yaml:"json_key"`
+	JSONStr     string `yaml:"json_str"`
+	JSONNum     string `yaml:"json_num"`
+	JSONLit     string `yaml:"json_lit"`
+	JSONPunc    string `yaml:"json_punc"`
 }
 
 // DefaultPalette — default dark theme
@@ -36,6 +45,11 @@ func DefaultPalette() Palette {
 		Warning:     "#f9e2af",
 		SelectionBg: "#313244",
 		SelectionFg: "#cdd6f4",
+		JSONKey:     "#7EE787",
+		JSONStr:     "#A5D6FF",
+		JSONNum:     "#79C0FF",
+		JSONLit:     "#FF7B72",
+		JSONPunc:    "#C9D1D9",
 	}
 }
 
@@ -155,4 +169,15 @@ func (t Theme) Bool(v bool) string {
 // BoolRow — Bool + лейбл + перевод строки.
 func (t Theme) BoolRow(label string, v bool) string {
 	return t.Label.Render(label) + t.Bool(v) + "\n"
+}
+
+// JSONPalette returns the color set for format.HighlightJSONLine.
+func (t Theme) JSONPalette() format.JSONPalette {
+	return format.JSONPalette{
+		Key:  t.Palette.JSONKey,
+		Str:  t.Palette.JSONStr,
+		Num:  t.Palette.JSONNum,
+		Lit:  t.Palette.JSONLit,
+		Punc: t.Palette.JSONPunc,
+	}
 }
