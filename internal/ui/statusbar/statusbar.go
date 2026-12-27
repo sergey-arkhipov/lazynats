@@ -1,4 +1,4 @@
-// The statusbar package draws the bottom bar: NATS connection status
+// Package statusbar draws the bottom bar: NATS connection status
 // and keyboard shortcut hints.
 package statusbar
 
