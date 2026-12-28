@@ -23,3 +23,4 @@ json_str: "#A5D6FF" # string values
 json_num: "#79C0FF" # numbers
 json_lit: "#FF7B72" # true / false / null
 json_punc: "#C9D1D9" # braces, brackets, commas, colons
+filter_match: "#f9e2af" # filtered text

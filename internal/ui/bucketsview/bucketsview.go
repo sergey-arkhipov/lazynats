@@ -21,6 +21,7 @@ import (
 	"lazynats/internal/ui/keys"
 	"lazynats/internal/ui/panel"
 	"lazynats/internal/ui/theme"
+	"lazynats/internal/ui/wrapdelegate"
 )
 
 const defaultTimeout = 5 * time.Second
@@ -143,7 +144,7 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 		Foreground(lipgloss.Color(th.Palette.Muted)).
 		BorderForeground(lipgloss.Color(th.Palette.BorderFocus))
 
-	buckets := list.New(nil, delegate, 0, 0)
+	buckets := list.New(nil, wrapdelegate.New(th, true), 0, 0)
 	buckets.Title = "Buckets"
 	buckets.SetShowStatusBar(true)
 	buckets.SetFilteringEnabled(true)
@@ -151,7 +152,7 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	buckets.DisableQuitKeybindings()
 	buckets.SetShowHelp(false)
 
-	keysL := list.New(nil, delegate, 0, 0)
+	keysL := list.New(nil, wrapdelegate.New(th, false), 0, 0)
 	keysL.Title = "Keys"
 	keysL.SetShowStatusBar(true)
 	keysL.SetFilteringEnabled(true)

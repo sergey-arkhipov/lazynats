@@ -639,23 +639,6 @@ func TestFormatStreamInfo(t *testing.T) {
 // subjectDelegate
 // ---------------------------------------------------------------------
 
-func TestSubjectDelegateHeightAndSpacing(t *testing.T) {
-	d := newSubjectDelegate(theme.Default())
-	if d.Height() != 2 {
-		t.Errorf("Height() = %d, want 2", d.Height())
-	}
-	if d.Spacing() != 1 {
-		t.Errorf("Spacing() = %d, want 1", d.Spacing())
-	}
-}
-
-func TestSubjectDelegateUpdateIsNoop(t *testing.T) {
-	d := newSubjectDelegate(theme.Default())
-	if cmd := d.Update(tea.KeyMsg{Type: tea.KeyDown}, nil); cmd != nil {
-		t.Error("Update() should be a no-op returning nil cmd")
-	}
-}
-
 func TestSubjectDelegateRenderWrapsLongSubject(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(streamsLoadedMsg{items: []natsclient.StreamSummary{
@@ -705,19 +688,6 @@ func TestSubjectDelegateRenderSelectedVsNormal(t *testing.T) {
 
 	if firstView == secondView {
 		t.Error("expected selection styling to change the rendered view when cursor moves")
-	}
-}
-
-func TestSubjectDelegateRenderIgnoresWrongItemType(t *testing.T) {
-	d := newSubjectDelegate(theme.Default())
-	m := newTestModel()
-
-	var b strings.Builder
-	// streamItem is a valid list.Item but not a subjectItem — Render
-	// should silently skip it rather than panic.
-	d.Render(&b, m.subjects, 0, streamItem{summary: natsclient.StreamSummary{Name: "not-a-subject"}})
-	if b.String() != "" {
-		t.Errorf("Render() with wrong item type wrote %q, want empty", b.String())
 	}
 }
 

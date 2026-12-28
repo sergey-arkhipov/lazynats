@@ -11,13 +11,10 @@ package root
 
 import (
 	"fmt"
-	"log"
-	"strings"
 
 	bkey "github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
 
 	"lazynats/internal/config"
 	"lazynats/internal/natsclient"
@@ -110,12 +107,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.dialog = m.dialog.Resize(msg.Width, msg.Height)
 		}
 		m.resizePages()
-
-		// ВРЕМЕННО: что вкладка рисует при этой ширине
-		view := ansi.Strip(m.pages[m.active].View())
-		log.Printf("term=%dx%d content=%d\n%s",
-			m.width, m.height, lipgloss.Width(view), view)
-
 		return m, nil
 
 	// Key press.
@@ -276,12 +267,12 @@ func (m Model) View() string {
 	status := m.status // a copy: hints are derived from the active tab
 	status.SetHints(m.pages[m.active].Hints())
 
-	return clampHeight(lipgloss.JoinVertical(lipgloss.Left,
+	return lipgloss.JoinVertical(lipgloss.Left,
 		m.renderTabs(),
 		m.pages[m.active].View(),
 		bannerLine,
 		status.View(),
-	), m.height)
+	)
 }
 
 // renderTabs draws the header line and highlights the active tab.
@@ -298,13 +289,13 @@ func (m Model) renderTabs() string {
 }
 
 // clampHeight cuts off the bottom lines that do not fit into the terminal.
-func clampHeight(s string, height int) string {
-	if height <= 0 {
-		return s
-	}
-	lines := strings.Split(s, "\n")
-	if len(lines) <= height {
-		return s
-	}
-	return strings.Join(lines[:height], "\n")
-}
+// func clampHeight(s string, height int) string {
+// 	if height <= 0 {
+// 		return s
+// 	}
+// 	lines := strings.Split(s, "\n")
+// 	if len(lines) <= height {
+// 		return s
+// 	}
+// 	return strings.Join(lines[:height], "\n")
+// }

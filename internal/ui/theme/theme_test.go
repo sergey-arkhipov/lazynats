@@ -29,6 +29,7 @@ func TestDefaultPalette(t *testing.T) {
 		JSONNum:     "#79C0FF",
 		JSONLit:     "#FF7B72",
 		JSONPunc:    "#C9D1D9",
+		FilterMatch: "#f9e2af",
 	}
 
 	got := DefaultPalette()

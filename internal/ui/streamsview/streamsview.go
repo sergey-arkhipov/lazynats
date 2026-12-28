@@ -6,7 +6,6 @@ package streamsview
 import (
 	"context"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"lazynats/internal/ui/keys"
 	"lazynats/internal/ui/panel"
 	"lazynats/internal/ui/theme"
+	"lazynats/internal/ui/wrapdelegate"
 )
 
 const (
@@ -102,88 +102,6 @@ type SelectedStreamMsg struct {
 	Name string
 }
 
-// subjectDelegate renders each subject on up to 2 lines instead of
-// truncating to one, so long NATS subjects (which share long common
-// prefixes and differ only in the tail) stay readable in the list.
-// Styling mirrors the theming applied to the default delegate in New,
-// so selection colors/border stay consistent across both lists.
-type subjectDelegate struct {
-	styles list.DefaultItemStyles
-}
-
-func newSubjectDelegate(th theme.Theme) subjectDelegate {
-	styles := list.NewDefaultItemStyles()
-	styles.SelectedTitle = styles.SelectedTitle.
-		Foreground(lipgloss.Color(th.Palette.SelectionFg)).
-		BorderForeground(lipgloss.Color(th.Palette.BorderFocus))
-	styles.FilterMatch = lipgloss.NewStyle().
-		Underline(true).
-		Bold(true).
-		Foreground(lipgloss.Color(th.Palette.Danger))
-	// there's no SelectedDesc here since subjects have no description
-	// line, but NormalTitle/SelectedTitle cover both wrapped lines since
-	// we render them as a single styled block
-	return subjectDelegate{styles: styles}
-}
-
-func (d subjectDelegate) Height() int                         { return 2 }
-func (d subjectDelegate) Spacing() int                        { return 1 }
-func (d subjectDelegate) Update(tea.Msg, *list.Model) tea.Cmd { return nil }
-
-func (d subjectDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
-	si, ok := item.(subjectItem)
-	if !ok {
-		return
-	}
-
-	filtering := m.FilterState() == list.Filtering
-
-	style := d.styles.NormalTitle
-	switch {
-	case filtering && m.FilterValue() == "":
-		style = d.styles.DimmedTitle
-	case index == m.Index() && !filtering:
-		style = d.styles.SelectedTitle
-	}
-
-	var matches []int
-	if m.FilterState() != list.Unfiltered {
-		matches = m.MatchesForItem(index)
-	}
-
-	plain := style.Inline(true) // только цвета, без рамки и отступов
-	matched := plain.Inherit(d.styles.FilterMatch)
-
-	width := max(m.Width()-style.GetHorizontalFrameSize(), 1)
-	r := []rune(si.subject)
-	n := len(r)
-
-	first := highlight(r[:min(n, width)], 0, matches, matched, plain)
-
-	var second string
-	switch {
-	case n > 2*width: // вырезаем середину
-		start := n - width + 1
-		second = plain.Render("…") + highlight(r[start:], start, matches, matched, plain)
-	case n > width:
-		second = highlight(r[width:], width, matches, matched, plain)
-	}
-
-	// всегда ровно две строки
-	_, _ = fmt.Fprint(w, style.Render(first+"\n"+second))
-}
-
-// highlight раскрашивает фрагмент subject, начинающийся с позиции offset.
-func highlight(part []rune, offset int, matches []int, matched, plain lipgloss.Style) string {
-	var local []int
-	for _, i := range matches {
-		if i >= offset && i < offset+len(part) {
-			local = append(local, i-offset)
-		}
-	}
-	return lipgloss.StyleRunes(string(part), local, matched, plain)
-}
-
 // --- model ---------------------------------------------------------------
 
 // Model — tab Streams state.
@@ -218,7 +136,7 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 		Foreground(lipgloss.Color(th.Palette.Muted)).
 		BorderForeground(lipgloss.Color(th.Palette.BorderFocus))
 
-	streams := list.New(nil, delegate, 0, 0)
+	streams := list.New(nil, wrapdelegate.New(th, true), 0, 0)
 	streams.Title = "Streams"
 	streams.SetShowStatusBar(true)
 	streams.SetFilteringEnabled(true)
@@ -226,7 +144,7 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	streams.DisableQuitKeybindings()
 	streams.SetShowHelp(false)
 
-	subjects := list.New(nil, newSubjectDelegate(th), 0, 0)
+	subjects := list.New(nil, wrapdelegate.New(th, false), 0, 0)
 	subjects.Title = "Subjects"
 	subjects.SetShowStatusBar(true)
 	subjects.SetFilteringEnabled(true)
