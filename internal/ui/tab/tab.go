@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"lazynats/internal/ui/modal"
@@ -28,10 +29,15 @@ type Page interface {
 	Filtering() bool
 	Hints() []statusbar.Hint
 
-	CreateDialog() modal.Dialog
 	// DeleteDialog returns false if nothing is selected.
 	DeleteDialog() (modal.Dialog, bool)
 }
+
+// NewKey opens the create dialog of the focused view.
+var NewKey = key.NewBinding(
+	key.WithKeys("n"), // same keys as the former global New
+	key.WithHelp("n", "new"),
+)
 
 // ActionDoneMsg is the result of a create/delete command.
 type ActionDoneMsg struct {

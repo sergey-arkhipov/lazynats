@@ -51,10 +51,6 @@ func DefaultGlobal() GlobalKeyMap {
 			key.WithKeys("?"),
 			key.WithHelp("?", "help"),
 		),
-		New: key.NewBinding(
-			key.WithKeys("n"),
-			key.WithHelp("n", "create"),
-		),
 		Connections: key.NewBinding(
 			key.WithKeys("s"),
 			key.WithHelp("s", "server"),
@@ -73,6 +69,7 @@ type ListKeyMap struct {
 	Select    key.Binding
 	Info      key.Binding
 	Consumers key.Binding
+	New       key.Binding
 }
 
 // DefaultList — default keys navigation.
@@ -97,6 +94,10 @@ func DefaultList() ListKeyMap {
 		Consumers: key.NewBinding(
 			key.WithKeys("c"),
 			key.WithHelp("c", "consumers"),
+		),
+		New: key.NewBinding(
+			key.WithKeys("c"),
+			key.WithHelp("n", "create"),
 		),
 	}
 }

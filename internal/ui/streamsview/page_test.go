@@ -57,6 +57,9 @@ func TestPageHints(t *testing.T) {
 	p := NewPage(nil, theme.Default(), 0)
 	assert.Contains(t, p.Hints(), statusbar.Hint{Key: "c", Action: "consumers"})
 
+	p.focus = FocusSubjects
+	assert.Equal(t, statusbar.SubjectHints(), p.Hints())
+
 	p.mode = modeContent
 	assert.Equal(t, statusbar.ContentHints(), p.Hints())
 }
@@ -110,7 +113,7 @@ func TestPageCreateDialogValidation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewPage(nil, theme.Default(), 0).CreateDialog().Resize(100, 30)
+			d := NewPage(nil, theme.Default(), 0).createStreamDialog().Resize(100, 30)
 
 			d, cmd := submit(d, tt.stream, tt.subjects)
 
@@ -124,7 +127,7 @@ func TestPageCreateDialogValidation(t *testing.T) {
 func TestPageCreateStream(t *testing.T) {
 	p := newServerPage(t)
 
-	d, cmd := submit(p.CreateDialog(), "orders", "orders.new, orders.paid")
+	d, cmd := submit(p.createStreamDialog(), "orders", "orders.new, orders.paid")
 	assert.Nil(t, d, "form must close")
 
 	done := runAction(t, cmd)
@@ -134,6 +137,26 @@ func TestPageCreateStream(t *testing.T) {
 	info, err := p.client.StreamInfo(t.Context(), "orders")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"orders.new", "orders.paid"}, info.Config.Subjects)
+}
+
+var newKey = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")}
+
+func TestPageNewKeyOpensStreamDialog(t *testing.T) {
+	_, cmd := NewPage(nil, theme.Default(), 0).Update(newKey)
+
+	require.NotNil(t, cmd)
+	msg, ok := cmd().(modal.OpenMsg)
+	require.True(t, ok, "expected modal.OpenMsg")
+	assert.Contains(t, msg.Dialog.Resize(100, 30).View(), "New stream")
+}
+
+func TestPageNewKeyOutsideStreams(t *testing.T) {
+	p := NewPage(nil, theme.Default(), 0)
+	p.focus = FocusSubjects
+
+	_, cmd := p.Update(newKey)
+
+	assert.Nil(t, cmd)
 }
 
 func TestPageDeleteDialogNothingSelected(t *testing.T) {

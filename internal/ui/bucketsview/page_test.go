@@ -57,6 +57,9 @@ func TestPageHints(t *testing.T) {
 	p := NewPage(nil, theme.Default(), 0)
 	assert.Equal(t, statusbar.ListHints(), p.Hints())
 
+	p.focus = FocusKeys
+	assert.Equal(t, statusbar.SubjectHints(), p.Hints())
+
 	p.mode = modeContent
 	assert.Equal(t, statusbar.ContentHints(), p.Hints())
 }
@@ -101,7 +104,7 @@ func TestPageRefresh(t *testing.T) {
 }
 
 func TestPageCreateDialogEmptyName(t *testing.T) {
-	d := NewPage(nil, theme.Default(), 0).CreateDialog().Resize(100, 30)
+	d := NewPage(nil, theme.Default(), 0).createBucketDialog().Resize(100, 30)
 
 	d, cmd := submit(d, "")
 
@@ -113,7 +116,7 @@ func TestPageCreateDialogEmptyName(t *testing.T) {
 func TestPageCreateBucket(t *testing.T) {
 	p := newServerPage(t)
 
-	d, cmd := submit(p.CreateDialog(), "config")
+	d, cmd := submit(p.createBucketDialog(), "config")
 	assert.Nil(t, d, "form must close")
 
 	done := runAction(t, cmd)
@@ -121,6 +124,26 @@ func TestPageCreateBucket(t *testing.T) {
 	assert.Equal(t, `Bucket "config" created`, done.Success)
 	_, err := p.client.BucketStatus(t.Context(), "config")
 	assert.NoError(t, err)
+}
+
+var newKey = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")}
+
+func TestPageNewKeyOpensBucketDialog(t *testing.T) {
+	_, cmd := NewPage(nil, theme.Default(), 0).Update(newKey)
+
+	require.NotNil(t, cmd)
+	msg, ok := cmd().(modal.OpenMsg)
+	require.True(t, ok, "expected modal.OpenMsg")
+	assert.Contains(t, msg.Dialog.Resize(100, 30).View(), "New bucket")
+}
+
+func TestPageNewKeyOutsideBuckets(t *testing.T) {
+	p := NewPage(nil, theme.Default(), 0)
+	p.focus = FocusKeys // use your name for the other focus
+
+	_, cmd := p.Update(newKey)
+
+	assert.Nil(t, cmd)
 }
 
 func TestPageDeleteDialogNothingSelected(t *testing.T) {

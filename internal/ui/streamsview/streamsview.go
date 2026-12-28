@@ -151,7 +151,7 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	subjects.Styles.Title = th.Title
 	subjects.DisableQuitKeybindings()
 	// subjects.SetShowHelp(true)
-	subjects.Paginator.Type = 0
+	// subjects.Paginator.Type = 0
 
 	return Model{
 		client:   client,

@@ -189,8 +189,6 @@ func (m *Model) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return cmd, true
 	case bkey.Matches(msg, m.global.Connections) && m.conns.Enabled():
 		m.open(m.conns.Dialog())
-	case bkey.Matches(msg, m.global.New):
-		m.open(m.pages[m.active].CreateDialog())
 	case bkey.Matches(msg, m.global.Delete):
 		m.banner = ""
 		if d, ok := m.pages[m.active].DeleteDialog(); ok {

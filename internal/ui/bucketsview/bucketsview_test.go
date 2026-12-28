@@ -235,7 +235,9 @@ func TestUpdateKeysLoaded(t *testing.T) {
 
 func TestUpdateKeysLoadedError(t *testing.T) {
 	m := newTestModel()
-	newM, _ := m.Update(keysLoadedMsg{err: errors.New("fail")})
+	m, _ = m.Update(bucketsLoadedMsg{gen: m.gen, items: []natsclient.BucketSummary{{Name: "a"}}})
+
+	newM, _ := m.Update(keysLoadedMsg{gen: m.gen, bucket: "a", err: errors.New("fail")})
 	if newM.err == nil {
 		t.Error("expected err to be set")
 	}

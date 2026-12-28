@@ -309,16 +309,16 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		if msg.err != nil {
-			m.err = msg.err
-			return m, nil
-		}
 		// Guard against a stale response: if the user filtered/moved to a
 		// different bucket while this request was in flight, an older
 		// request for a previously-selected bucket could complete after
 		// a newer one and clobber the key list with the wrong content.
 		sel, ok := m.buckets.SelectedItem().(bucketItem)
 		if !ok || sel.summary.Name != msg.bucket {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.err = msg.err
 			return m, nil
 		}
 		m.err = nil
