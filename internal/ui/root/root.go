@@ -11,11 +11,13 @@ package root
 
 import (
 	"fmt"
+	"log"
 	"strings"
 
 	bkey "github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"lazynats/internal/config"
 	"lazynats/internal/natsclient"
@@ -108,6 +110,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.dialog = m.dialog.Resize(msg.Width, msg.Height)
 		}
 		m.resizePages()
+
+		// ВРЕМЕННО: что вкладка рисует при этой ширине
+		view := ansi.Strip(m.pages[m.active].View())
+		log.Printf("term=%dx%d content=%d\n%s",
+			m.width, m.height, lipgloss.Width(view), view)
+
 		return m, nil
 
 	// Key press.

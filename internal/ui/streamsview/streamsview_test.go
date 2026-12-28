@@ -98,8 +98,8 @@ func TestSetSize(t *testing.T) {
 	if m.width != 120 || m.height != 40 {
 		t.Errorf("size = (%d,%d), want (120,40)", m.width, m.height)
 	}
-	if m.layout != layoutHorizontal {
-		t.Errorf("layout = %v, want layoutHorizontal", m.layout)
+	if m.layout.Vertical {
+		t.Error("layout is vertical, want horizontal")
 	}
 }
 
@@ -636,91 +636,6 @@ func TestFormatStreamInfo(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------
-// wrapTwoLines
-// ---------------------------------------------------------------------
-
-func TestWrapTwoLinesShortStringUnchanged(t *testing.T) {
-	got := wrapTwoLines("orders.created", 30)
-	if got != "orders.created" {
-		t.Errorf("wrapTwoLines() = %q, want unchanged input", got)
-	}
-	if strings.Contains(got, "\n") {
-		t.Errorf("wrapTwoLines() should not wrap a string shorter than width, got %q", got)
-	}
-}
-
-func TestWrapTwoLinesExactWidthUnchanged(t *testing.T) {
-	s := strings.Repeat("a", 10)
-	got := wrapTwoLines(s, 10)
-	if got != s {
-		t.Errorf("wrapTwoLines() = %q, want unchanged %q", got, s)
-	}
-}
-
-func TestWrapTwoLinesFitsInTwoLines(t *testing.T) {
-	// 15 chars, width 10: first line 10 chars, remaining 5 fit on the
-	// second line untouched (no ellipsis needed).
-	s := "csquad.csscat.created"[:15]
-	got := wrapTwoLines(s, 10)
-	lines := strings.Split(got, "\n")
-	if len(lines) != 2 {
-		t.Fatalf("expected 2 lines, got %d: %q", len(lines), got)
-	}
-	if lines[0] != s[:10] {
-		t.Errorf("first line = %q, want %q", lines[0], s[:10])
-	}
-	if lines[1] != s[10:] {
-		t.Errorf("second line = %q, want %q", lines[1], s[10:])
-	}
-	if strings.Contains(got, "…") {
-		t.Errorf("should not truncate when the remainder fits, got %q", got)
-	}
-}
-
-func TestWrapTwoLinesTruncatesSecondLine(t *testing.T) {
-	// Long NATS-style subject, no spaces — must hard-wrap and truncate
-	// the second line with an ellipsis rather than overflow.
-	s := "csquad.csscat.20edc095-e896-4721-93f7-2a3c09c1f846.01a0.very.long.tail"
-	width := 20
-	got := wrapTwoLines(s, width)
-	lines := strings.Split(got, "\n")
-	if len(lines) != 2 {
-		t.Fatalf("expected 2 lines, got %d: %q", len(lines), got)
-	}
-	if lines[0] != s[:width] {
-		t.Errorf("first line = %q, want %q", lines[0], s[:width])
-	}
-	if !strings.HasSuffix(lines[1], "…") {
-		t.Errorf("second line = %q, want ellipsis suffix", lines[1])
-	}
-	if lipglossWidth(lines[1]) > width {
-		t.Errorf("second line %q exceeds width %d", lines[1], width)
-	}
-}
-
-func TestWrapTwoLinesZeroWidth(t *testing.T) {
-	// width<1 is clamped to 1 by the caller (Render), but wrapTwoLines
-	// itself should not panic on a degenerate width.
-	got := wrapTwoLines("orders.created", 0)
-	if got == "" {
-		t.Error("wrapTwoLines() with width=0 should not return empty for non-empty input")
-	}
-}
-
-func TestWrapTwoLinesEmptyString(t *testing.T) {
-	got := wrapTwoLines("", 10)
-	if got != "" {
-		t.Errorf("wrapTwoLines(\"\", 10) = %q, want empty", got)
-	}
-}
-
-// lipglossWidth is a tiny local helper so the test doesn't need to import
-// lipgloss just for Width() on plain (non-styled) strings.
-func lipglossWidth(s string) int {
-	return len([]rune(s))
-}
-
-// ---------------------------------------------------------------------
 // subjectDelegate
 // ---------------------------------------------------------------------
 
@@ -830,8 +745,8 @@ func TestSetSizeVerticalLayoutSubjectsUsable(t *testing.T) {
 	m := New(nil, theme.Default())
 	m.SetSize(30, 40) // below minListWidth*2+frameW*2 → vertical layout
 
-	if m.layout != layoutVertical {
-		t.Fatalf("expected layoutVertical, got %v", m.layout)
+	if !m.layout.Vertical {
+		t.Fatalf("expected vertical layout, got %+v", m.layout)
 	}
 
 	m, _ = m.Update(streamsLoadedMsg{items: []natsclient.StreamSummary{

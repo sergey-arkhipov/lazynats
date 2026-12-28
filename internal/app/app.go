@@ -5,6 +5,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
+	"log"
+	"os"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -28,6 +31,17 @@ func Run(opts Options, programOpts ...tea.ProgramOption) error {
 	deps, err := Setup(opts)
 	if err != nil {
 		return err
+	}
+	// Debug log: включается переменной окружения DEBUG
+	if os.Getenv("DEBUG") != "" {
+		f, err := tea.LogToFile("debug.log", "dbg")
+		if err != nil {
+			fmt.Println("log:", err)
+			os.Exit(1)
+		}
+		defer func() { _ = f.Close }()
+	} else {
+		log.SetOutput(io.Discard)
 	}
 	p := tea.NewProgram(deps.Model, append([]tea.ProgramOption{tea.WithAltScreen()}, programOpts...)...)
 	final, err := p.Run()

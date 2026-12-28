@@ -78,8 +78,9 @@ type Theme struct {
 	// SectionHeader — "State: ----", "Limits: ----" и т.п.
 	SectionHeader lipgloss.Style
 	// Label / Value — колонки "Messages:" / "123"
-	Label lipgloss.Style
-	Value lipgloss.Style
+	Label       lipgloss.Style
+	Value       lipgloss.Style
+	SelectionFg lipgloss.Style
 }
 
 // New  Theme from Palette.

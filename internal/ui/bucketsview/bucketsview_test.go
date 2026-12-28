@@ -138,8 +138,8 @@ func TestSetSize(t *testing.T) {
 	if m.width != 120 || m.height != 40 {
 		t.Errorf("size = (%d,%d), want (120,40)", m.width, m.height)
 	}
-	if m.layout != layoutHorizontal {
-		t.Errorf("layout = %v, want layoutHorizontal", m.layout)
+	if m.layout.Vertical {
+		t.Error("layout is vertical, want horizontal")
 	}
 }
 
