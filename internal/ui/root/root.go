@@ -95,68 +95,81 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// Update is the main message dispatcher. A case that returns ends processing;
-// a case that falls out of the switch also reaches the dialog and all tabs.
+// Update routes a message to its receiver.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
 	switch msg := msg.(type) {
-	// Terminal resized: pass the new size to every child.
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
-		m.status.SetWidth(msg.Width)
-		if m.dialog != nil {
-			m.dialog = m.dialog.Resize(msg.Width, msg.Height)
-		}
-		m.resizePages()
-		return m, nil
-
-	// Key press.
+		m.resize(msg.Width, msg.Height)
 	case tea.KeyMsg:
-		// Keys go to exactly one receiver: the dialog, a global hotkey
-		// or the active tab.
-		if m.dialog != nil {
-			return m, m.updateDialog(msg)
-		}
-		if !m.pages[m.active].Filtering() {
-			if cmd, handled := m.handleGlobalKey(msg); handled {
-				return m, cmd
-			}
-		}
-		var cmd tea.Cmd
-		m.pages[m.active], cmd = m.pages[m.active].Update(msg)
-		return m, cmd
-
-	// A server was chosen in the picker or typed in: dial it in the background.
+		cmd = m.handleKey(msg)
+	case modal.OpenMsg:
+		m.open(msg.Dialog)
 	case connswitch.RequestMsg:
-		m.banner, m.bannerDanger = fmt.Sprintf("Connecting to %s...", msg.Conn.Name), false
-		var cmd tea.Cmd
-		m.conns, cmd = m.conns.Dial(msg.Conn)
-		return m, cmd
-
-	// Dialing finished, successfully or not.
+		cmd = m.dial(msg)
 	case connswitch.ResultMsg:
-		return m, m.handleConnected(msg)
-
-	// Create/delete finished: show the outcome. No return here, because the
-	// tab that started the action still has to reload its list.
+		cmd = m.handleConnected(msg)
 	case tab.ActionDoneMsg:
-		if msg.Gen != m.gen {
-			return m, nil
+		// A result from a previous connection is dropped.
+		if msg.Gen == m.gen {
+			m.showResult(msg)
+			// The tab that started the action reloads its list.
+			cmd = m.broadcast(msg)
 		}
-		m.banner, m.bannerDanger = msg.Success, false
-		if msg.Err != nil {
-			m.banner, m.bannerDanger = msg.Err.Error(), true
+	default:
+		// Load results, ticks and dialog answers.
+		cmd = m.broadcast(msg)
+	}
+	return m, cmd
+}
+
+func (m *Model) resize(width, height int) {
+	m.width, m.height = width, height
+	m.status.SetWidth(width)
+	if m.dialog != nil {
+		m.dialog = m.dialog.Resize(width, height)
+	}
+	m.resizePages()
+}
+
+// handleKey sends a key to exactly one receiver.
+func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
+	if m.dialog != nil {
+		return m.updateDialog(msg)
+	}
+	if !m.pages[m.active].Filtering() {
+		if cmd, handled := m.handleGlobalKey(msg); handled {
+			return cmd
 		}
 	}
+	var cmd tea.Cmd
+	m.pages[m.active], cmd = m.pages[m.active].Update(msg)
+	return cmd
+}
 
-	// Everything else (load results, ticks, dialog answers) is scoped by
-	// message type, so it is safe to forward it to the dialog and all tabs.
+func (m *Model) dial(msg connswitch.RequestMsg) tea.Cmd {
+	m.banner, m.bannerDanger = fmt.Sprintf("Connecting to %s...", msg.Conn.Name), false
+	var cmd tea.Cmd
+	m.conns, cmd = m.conns.Dial(msg.Conn)
+	return cmd
+}
+
+func (m *Model) showResult(msg tab.ActionDoneMsg) {
+	m.banner, m.bannerDanger = msg.Success, false
+	if msg.Err != nil {
+		m.banner, m.bannerDanger = msg.Err.Error(), true
+	}
+}
+
+// broadcast forwards a message to the dialog and all tabs.
+func (m *Model) broadcast(msg tea.Msg) tea.Cmd {
 	cmds := []tea.Cmd{m.updateDialog(msg)}
 	for i := range m.pages {
 		var cmd tea.Cmd
 		m.pages[i], cmd = m.pages[i].Update(msg)
 		cmds = append(cmds, cmd)
 	}
-	return m, tea.Batch(cmds...)
+	return tea.Batch(cmds...)
 }
 
 // handleGlobalKey runs a global hotkey. It returns false for any other key,

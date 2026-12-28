@@ -10,6 +10,14 @@ type Dialog interface {
 	View() string
 }
 
+// OpenMsg asks the root model to show a dialog.
+type OpenMsg struct{ Dialog Dialog }
+
+// Open returns a command that opens d.
+func Open(d Dialog) tea.Cmd {
+	return func() tea.Msg { return OpenMsg{Dialog: d} }
+}
+
 // SubmitFunc handles form values. An error keeps the form open and is shown in it.
 type SubmitFunc func(values []string) (tea.Cmd, error)
 
