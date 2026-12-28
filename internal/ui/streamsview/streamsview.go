@@ -142,7 +142,7 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	streams.SetFilteringEnabled(true)
 	streams.Styles.Title = th.Title
 	streams.DisableQuitKeybindings()
-	streams.SetShowHelp(false)
+	// streams.SetShowHelp(false)
 
 	subjects := list.New(nil, wrapdelegate.New(th, false), 0, 0)
 	subjects.Title = "Subjects"
@@ -150,7 +150,7 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	subjects.SetFilteringEnabled(true)
 	subjects.Styles.Title = th.Title
 	subjects.DisableQuitKeybindings()
-	subjects.SetShowHelp(false)
+	// subjects.SetShowHelp(true)
 	subjects.Paginator.Type = 0
 
 	return Model{
@@ -361,15 +361,23 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.focus = FocusStreams
 				return m, nil
 			}
-		case bkey.Matches(msg, m.keys.Info):
-			if m.focus == FocusStreams {
-				return m.enterStreamInfoMode()
-			}
-		case bkey.Matches(msg, m.keys.Consumers):
-			if m.focus == FocusStreams {
-				return m.enterStreamConsumersMode()
-			}
 		}
+		// в последнюю очередь клавиши конкретной панели
+		var (
+			next    Model
+			cmd     tea.Cmd
+			handled bool
+		)
+		switch m.focus {
+		case FocusStreams:
+			next, cmd, handled = m.handleStreamsKey(msg)
+		case FocusSubjects:
+			next, cmd, handled = m.handleSubjectsKey(msg)
+		}
+		if handled {
+			return next, cmd
+		}
+
 	}
 
 	if m.mode == modeContent {
@@ -575,4 +583,22 @@ func formatConsumers(items []natsclient.ConsumerInfo, th theme.Theme) string {
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+// Key binding
+func (m Model) handleStreamsKey(msg tea.KeyMsg) (Model, tea.Cmd, bool) {
+	switch {
+	case bkey.Matches(msg, m.keys.Info):
+		next, cmd := m.enterStreamInfoMode()
+		return next, cmd, true
+	case bkey.Matches(msg, m.keys.Consumers):
+		next, cmd := m.enterStreamConsumersMode()
+		return next, cmd, true
+	}
+	return m, nil, false
+}
+
+func (m Model) handleSubjectsKey(_ tea.KeyMsg) (Model, tea.Cmd, bool) {
+	// пока своих клавиш нет, новые добавлять сюда
+	return m, nil, false
 }

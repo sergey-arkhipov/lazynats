@@ -62,7 +62,7 @@ func (p Page) Hints() []statusbar.Hint {
 	if p.InContentMode() {
 		return statusbar.ContentHints()
 	}
-	return statusbar.ListHints(statusbar.Hint{Key: "c", Action: "consumers"})
+	return statusbar.ListHints()
 }
 
 // CreateDialog returns the "new stream" form.

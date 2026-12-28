@@ -150,7 +150,7 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	buckets.SetFilteringEnabled(true)
 	buckets.Styles.Title = th.Title
 	buckets.DisableQuitKeybindings()
-	buckets.SetShowHelp(false)
+	// buckets.SetShowHelp(false)
 
 	keysL := list.New(nil, wrapdelegate.New(th, false), 0, 0)
 	keysL.Title = "Keys"
@@ -158,6 +158,7 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 	keysL.SetFilteringEnabled(true)
 	keysL.Styles.Title = th.Title
 	keysL.DisableQuitKeybindings()
+	keysL.SetShowPagination(true)
 
 	return Model{
 		client:  client,

@@ -16,8 +16,8 @@ func ListHints(extra ...Hint) []Hint {
 	hints = append(hints, extra...)
 	return append(hints,
 		Hint{Key: "n", Action: "create"},
+		Hint{Key: "c", Action: "consumers"},
 		Hint{Key: "d", Action: "delete"},
-		Hint{Key: "/", Action: "filter"},
 		Hint{Key: "r", Action: "refresh"},
 		Hint{Key: "s", Action: "server"},
 		Hint{Key: "q", Action: "quit"},
