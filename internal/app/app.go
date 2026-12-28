@@ -33,16 +33,11 @@ func Run(opts Options, programOpts ...tea.ProgramOption) error {
 		return err
 	}
 	// Debug log: включается переменной окружения DEBUG
-	if os.Getenv("DEBUG") != "" {
-		f, err := tea.LogToFile("debug.log", "dbg")
-		if err != nil {
-			fmt.Println("log:", err)
-			os.Exit(1)
-		}
-		defer func() { _ = f.Close }()
-	} else {
-		log.SetOutput(io.Discard)
+	logFile, err := setupLogging("debug.log")
+	if err != nil {
+		return err
 	}
+	defer func() { _ = logFile.Close() }()
 	p := tea.NewProgram(deps.Model, append([]tea.ProgramOption{tea.WithAltScreen()}, programOpts...)...)
 	final, err := p.Run()
 	// The connection may have been switched, so close the current one.
@@ -118,4 +113,18 @@ func Setup(opts Options) (*Dependencies, error) {
 		Client: client,
 		Model:  m,
 	}, nil
+}
+
+// setupLogging включает лог в файл, если задана переменная DEBUG,
+// иначе отключает вывод log.
+func setupLogging(path string) (io.Closer, error) {
+	if os.Getenv("DEBUG") == "" {
+		log.SetOutput(io.Discard)
+		return io.NopCloser(nil), nil
+	}
+	f, err := tea.LogToFile(path, "dbg")
+	if err != nil {
+		return nil, fmt.Errorf("open debug log: %w", err)
+	}
+	return f, nil
 }

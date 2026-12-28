@@ -2,8 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,4 +98,70 @@ func TestRun_SetupErrorPropagates(t *testing.T) {
 	err := Run(Options{ConfigPath: badConfig})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "load config")
+}
+
+// restoreLog возвращает глобальный логгер в исходное состояние.
+func restoreLog(t *testing.T) {
+	t.Helper()
+	w, prefix, flags := log.Writer(), log.Prefix(), log.Flags()
+	t.Cleanup(func() {
+		log.SetOutput(w)
+		log.SetPrefix(prefix)
+		log.SetFlags(flags)
+	})
+}
+
+func TestSetupLogging(t *testing.T) {
+	t.Run("disabled", func(t *testing.T) {
+		restoreLog(t)
+		t.Setenv("DEBUG", "")
+		path := filepath.Join(t.TempDir(), "debug.log")
+
+		c, err := setupLogging(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if log.Writer() != io.Discard {
+			t.Error("log output is not discarded")
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("log file must not exist, stat err = %v", err)
+		}
+	})
+
+	t.Run("enabled", func(t *testing.T) {
+		restoreLog(t)
+		t.Setenv("DEBUG", "1")
+		path := filepath.Join(t.TempDir(), "debug.log")
+
+		c, err := setupLogging(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		log.Print("hello")
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(data); !strings.Contains(s, "dbg") || !strings.Contains(s, "hello") {
+			t.Errorf("unexpected log content: %q", s)
+		}
+	})
+
+	t.Run("open error", func(t *testing.T) {
+		restoreLog(t)
+		t.Setenv("DEBUG", "1")
+
+		// каталог нельзя открыть на запись как файл
+		if _, err := setupLogging(t.TempDir()); err == nil {
+			t.Fatal("expected error")
+		}
+	})
 }
