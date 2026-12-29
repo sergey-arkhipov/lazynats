@@ -68,18 +68,18 @@ func (p Page) openCreate() tea.Cmd {
 	return nil
 }
 
-// TODO: Удаление ключ
 func (p Page) openDelete() tea.Cmd {
-	if p.focus == FocusBuckets {
+	switch p.focus {
+	case FocusBuckets:
 		if d, ok := p.deleteBucketDialog(); ok {
-			return modal.Open(d) // former CreateDialog
+			return modal.Open(d)
+		}
+	case FocusKeys:
+		if d, ok := p.deleteBucketKeyDialog(); ok {
+			return modal.Open(d)
 		}
 	}
-	key, ok := p.deleteBucketKey()
-	if !ok {
-		return nil
-	}
-	return modal.Open(key)
+	return nil
 }
 
 // Resize fits the tab into the given area.
@@ -105,7 +105,8 @@ func (p Page) Hints() []statusbar.Hint {
 	return statusbar.SubjectHints()
 }
 
-// CreateDialog returns the "new bucket" form.
+// createBucketDialog returns the "new bucket" form.
+// Additional fields can be added to form
 func (p Page) createBucketDialog() modal.Dialog {
 	client, gen := p.client, p.gen
 	form := modal.NewForm(p.theme, "New bucket (KV)", "enter — create · esc — cancel",
@@ -134,7 +135,7 @@ func (p Page) deleteBucketDialog() (modal.Dialog, bool) {
 }
 
 // DeleteDialog asks to destroy the selected bucket.
-func (p Page) deleteBucketKey() (modal.Dialog, bool) {
+func (p Page) deleteBucketKeyDialog() (modal.Dialog, bool) {
 	name, ok := p.SelectedBucketName()
 	if !ok {
 		return nil, false
