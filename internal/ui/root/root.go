@@ -185,6 +185,7 @@ func (m *Model) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		m.switchTab(-1)
 	case bkey.Matches(msg, m.global.Refresh):
 		var cmd tea.Cmd
+		m.banner = ""
 		m.pages[m.active], cmd = m.pages[m.active].Refresh()
 		return cmd, true
 	case bkey.Matches(msg, m.global.Connections) && m.conns.Enabled():
