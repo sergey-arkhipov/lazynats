@@ -11,6 +11,7 @@ import (
 
 	bkey "github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/list"
+	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/nats-io/nats.go/jetstream"
@@ -132,6 +133,12 @@ type Model struct {
 	err error
 
 	gen int // connection generation
+
+	watchVP     viewport.Model
+	watchCancel context.CancelFunc
+	watchID     int
+	watchBucket string
+	watchLines  []string
 }
 
 // New creates the Buckets tab model.
@@ -169,6 +176,7 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 		content: contentview.New(th),
 		focus:   FocusBuckets,
 		mode:    modeList,
+		watchVP: viewport.New(0, 0),
 	}
 }
 
@@ -243,6 +251,9 @@ func (m *Model) SetSize(width, height int) {
 	m.buckets.SetSize(m.layout.LeftW, m.layout.LeftH)
 	m.keysL.SetSize(m.layout.RightW, m.layout.RightH)
 	m.content.SetSize(m.layout.RightW, m.layout.RightH)
+	m.watchVP.Width = m.layout.RightW
+	m.watchVP.Height = max(m.layout.RightH-2, 0)
+	m.renderWatch()
 }
 
 // Focused returns the currently active panel.
@@ -364,6 +375,32 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.content.SetContent(msg.bucket, "Bucket Info · esc/h/← back · y copy", formatBucketStatus(m.theme, msg.status))
 		return m, nil
 
+		// в Update(), новые case в switch msg := msg.(type)
+	case watchStartedMsg:
+		if msg.gen != m.gen || msg.id != m.watchID || m.mode != modeWatch {
+			return m, nil // устаревший watch, его контекст уже отменён
+		}
+		if msg.err != nil {
+			m.addWatchLine(m.theme.Danger.Render(msg.err.Error()))
+			return m, nil
+		}
+		return m, waitWatch(msg.gen, msg.id, msg.ch)
+
+	case watchEventMsg:
+		if msg.gen != m.gen || msg.id != m.watchID || m.mode != modeWatch {
+			return m, nil
+		}
+		if !msg.ok {
+			m.addWatchLine("— watch закрыт —")
+			return m, nil
+		}
+		if msg.entry == nil {
+			m.addWatchLine("— live —")
+		} else {
+			m.addWatchLine(formatEntry(msg.entry))
+		}
+		return m, waitWatch(msg.gen, msg.id, msg.ch)
+
 	case tea.KeyMsg:
 		// While the filter input is actively being edited, forward the key
 		// straight to the list — don't intercept it up here.
@@ -393,6 +430,21 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.keysL, cmd = m.keysL.Update(msg)
 				return m, cmd
 			}
+		}
+
+		if m.mode == modeWatch {
+			switch msg.String() {
+			case "esc", "h", "left", "w":
+				m.StopWatch()
+				m.mode = modeList
+				return m, nil
+			}
+			var cmd tea.Cmd
+			m.watchVP, cmd = m.watchVP.Update(msg)
+			return m, cmd
+		}
+		if msg.String() == "w" && m.mode == modeList {
+			return m.startWatch()
 		}
 
 		if m.mode == modeContent {
@@ -488,6 +540,7 @@ func (m Model) enterBucketInfoMode() (Model, tea.Cmd) {
 
 // loadKeysForSelection starts loading keys for the currently selected bucket.
 func (m *Model) loadKeysForSelection() tea.Cmd {
+	m.StopWatch()
 	m.mode = modeList
 
 	sel, ok := m.buckets.SelectedItem().(bucketItem)
@@ -517,6 +570,9 @@ func (m Model) View() string {
 	right := m.keysL.View()
 	if m.mode == modeContent {
 		right = m.content.View()
+	}
+	if m.mode == modeWatch {
+		right = m.watchView()
 	}
 	return m.layout.Render(leftStyle, rightStyle, m.buckets.View(), right)
 }
