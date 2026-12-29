@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"lazynats/internal/natsclient"
+	"lazynats/internal/ui/format"
 	"lazynats/internal/ui/modal"
 	"lazynats/internal/ui/statusbar"
 	"lazynats/internal/ui/tab"
@@ -55,16 +56,15 @@ func (p Page) Update(msg tea.Msg) (tab.Page, tea.Cmd) {
 	return p, cmd
 }
 
-// TODO: Добавить создание ключа бакета
 func (p Page) openCreate() tea.Cmd {
-	if p.focus == FocusBuckets {
+	switch p.focus {
+	case FocusBuckets:
 		return modal.Open(p.createBucketDialog())
+	case FocusKeys:
+		if d := p.createBucketKeyDialog(); d != nil {
+			return modal.Open(d)
+		}
 	}
-	// subject, ok := p.SelectedSubject()
-	// if !ok {
-	// 	return nil
-	// }
-	// return modal.Open(p.publishDialog(subject))
 	return nil
 }
 
@@ -116,8 +116,32 @@ func (p Page) createBucketDialog() modal.Dialog {
 		if name == "" {
 			return nil, errors.New("Bucket name cannot be empty")
 		}
-		return tab.Action(pageTitle, gen, fmt.Sprintf("Bucket %q created", name),
+		return tab.Action(pageTitle, gen, fmt.Sprintf("Bucket %q was created", name),
 			func(ctx context.Context) error { return client.CreateBucket(ctx, name) }), nil
+	})
+}
+
+// createBucketKeyDialog returns the "new keyValue" form.
+// Additional fields can be added to form
+func (p Page) createBucketKeyDialog() modal.Dialog {
+	client, gen := p.client, p.gen
+	kvName, ok := p.SelectedBucketName()
+	if !ok {
+		return nil
+	}
+
+	form := modal.NewForm(p.theme, "New keyValue", "tab — switch · ctrl+s — create · esc — cancel",
+		[]modal.FieldSpec{
+			{Label: "Key", Placeholder: "key"},
+			{Label: "Value", Placeholder: "key: value\nkey1: value1", Multiline: true},
+		})
+	return modal.FormDialog(form, func(values []string) (tea.Cmd, error) {
+		key, value, err := parseKeyValue(values)
+		if err != nil {
+			return nil, err
+		}
+		return tab.Action(pageTitle, gen, fmt.Sprintf("Key %q was created", key),
+			func(ctx context.Context) error { return client.CreateKeyValue(ctx, kvName, key, value) }), nil
 	})
 }
 
@@ -149,4 +173,16 @@ func (p Page) deleteBucketKeyDialog() (modal.Dialog, bool) {
 		fmt.Sprintf("Key %q in bucket %q will be destroyed. This action is irreversible.", key, name), true)
 	return modal.ConfirmDialog(confirm, tab.Action(pageTitle, p.gen, fmt.Sprintf("Key %q deleted", key),
 		func(ctx context.Context) error { return client.DeleteKey(ctx, name, key) })), true
+}
+
+func parseKeyValue(values []string) (key, value string, err error) {
+	key = values[0]
+	if key == "" {
+		return "", "", errors.New("key cannot be empty")
+	}
+	value, err = format.YAMLToJSON(values[1])
+	if err != nil {
+		return "", "", err
+	}
+	return key, value, nil
 }

@@ -50,6 +50,17 @@ func startServer(t *testing.T, jetStream bool) string {
 	return srv.ClientURL()
 }
 
+func setupTestClient(t *testing.T) *Client {
+	t.Helper()
+	url := startServer(t, true)
+	c, err := Connect(t.Context(), Options{URL: url})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
 // uniqueBucketName returns a KV bucket name that's unique to this test
 // (and this run), so tests don't collide on shared state even if a
 // server or test file is later reused/parallelized. NATS KV bucket
@@ -59,4 +70,12 @@ func uniqueBucketName(t *testing.T, prefix string) string {
 	t.Helper()
 	safeName := strings.NewReplacer("/", "-", " ", "_").Replace(t.Name())
 	return fmt.Sprintf("%s-%s-%d", prefix, safeName, time.Now().UnixNano())
+}
+
+// publish helper
+func publish(t *testing.T, c *Client, subject string) {
+	t.Helper()
+	if err := c.nc.Publish(subject, []byte("test")); err != nil {
+		t.Fatalf("publish to %q: %v", subject, err)
+	}
 }

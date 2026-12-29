@@ -14,9 +14,9 @@ import (
 	"lazynats/internal/ui/theme"
 )
 
-// newServerPage returns a page connected to an embedded server that has the
+// newBucketPage returns a page connected to an embedded server that has the
 // given buckets, with the list already loaded.
-func newServerPage(t *testing.T, buckets ...string) Page {
+func newBucketPage(t *testing.T, buckets ...string) Page {
 	t.Helper()
 	url := startJetStreamServer(t)
 	for _, name := range buckets {
@@ -58,6 +58,19 @@ func runAction(t *testing.T, cmd tea.Cmd) tab.ActionDoneMsg {
 	assert.Equal(t, "Buckets", done.Owner)
 	assert.Equal(t, 1, done.Gen)
 	return done
+}
+
+// submitKeyValue вводит ключ и значение и отправляет форму по ctrl+s.
+func submitKeyValue(t *testing.T, d modal.Dialog, key, value string) (modal.Dialog, tea.Cmd) {
+	t.Helper()
+
+	d, _ = d.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+	d, _ = d.Update(tea.KeyMsg{Type: tea.KeyTab})
+	d, _ = d.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(value)}) // \n сохранятся
+	d, cmd := d.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+
+	require.NotNil(t, cmd)
+	return d.Update(cmd()) // FormSubmittedMsg
 }
 
 func TestNewPage(t *testing.T) {
@@ -107,7 +120,7 @@ func TestPageUpdateActionDone(t *testing.T) {
 }
 
 func TestPageRefresh(t *testing.T) {
-	p := newServerPage(t, "config")
+	p := newBucketPage(t, "config")
 	p.buckets.SetFilterText("nothing")
 
 	next, cmd := p.Refresh()
@@ -128,14 +141,14 @@ func TestPageCreateBucketEmptyName(t *testing.T) {
 }
 
 func TestPageCreateBucket(t *testing.T) {
-	p := newServerPage(t)
+	p := newBucketPage(t)
 
 	d, cmd := submit(p.createBucketDialog(), "config")
 	assert.Nil(t, d, "form must close")
 
 	done := runAction(t, cmd)
 	require.NoError(t, done.Err)
-	assert.Equal(t, `Bucket "config" created`, done.Success)
+	assert.Equal(t, `Bucket "config" was created`, done.Success)
 	_, err := p.client.BucketStatus(t.Context(), "config")
 	assert.NoError(t, err)
 }
@@ -151,13 +164,43 @@ func TestPageNewKeyOpensBucketDialog(t *testing.T) {
 	assert.Contains(t, msg.Dialog.Resize(100, 30).View(), "New bucket")
 }
 
-func TestPageNewKeyOutsideBuckets(t *testing.T) {
-	p := NewPage(nil, theme.Default(), 0)
-	p.focus = FocusKeys // use your name for the other focus
+func TestPageNewKey(t *testing.T) {
+	// openDialog проверяет, что команда открывает диалог, и возвращает его View.
+	openDialog := func(t *testing.T, cmd tea.Cmd) string {
+		t.Helper()
 
-	_, cmd := p.Update(newKey)
+		require.NotNil(t, cmd)
+		msg, ok := cmd().(modal.OpenMsg)
+		require.True(t, ok, "expected modal.OpenMsg")
+		require.NotNil(t, msg.Dialog)
+		return msg.Dialog.Resize(100, 30).View()
+	}
 
-	assert.Nil(t, cmd)
+	t.Run("buckets focused opens bucket dialog", func(t *testing.T) {
+		p := NewPage(nil, theme.Default(), 0)
+
+		_, cmd := p.Update(newKey)
+
+		assert.Contains(t, openDialog(t, cmd), "New bucket")
+	})
+
+	t.Run("keys focused without bucket does nothing", func(t *testing.T) {
+		p := NewPage(nil, theme.Default(), 0)
+		p.focus = FocusKeys
+
+		_, cmd := p.Update(newKey)
+
+		assert.Nil(t, cmd)
+	})
+
+	t.Run("keys focused with bucket opens key dialog", func(t *testing.T) {
+		p := newBucketPage(t, "config")
+		p.focus = FocusKeys
+
+		_, cmd := p.Update(newKey)
+
+		assert.Contains(t, openDialog(t, cmd), "New keyValue")
+	})
 }
 
 func TestPageDeleteDialogNothingSelected(t *testing.T) {
@@ -168,7 +211,7 @@ func TestPageDeleteDialogNothingSelected(t *testing.T) {
 }
 
 func TestPageDeleteBucket(t *testing.T) {
-	p := newServerPage(t, "config")
+	p := newBucketPage(t, "config")
 
 	d, ok := p.deleteBucketDialog()
 	require.True(t, ok)
@@ -186,7 +229,7 @@ func TestPageDeleteBucket(t *testing.T) {
 var deleteKey = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}
 
 func TestPageDeleteKeyOpensConfirm(t *testing.T) {
-	p := newServerPage(t, "orders")
+	p := newBucketPage(t, "orders")
 	p.focus = FocusKeys
 
 	_, cmd := p.Update(deleteKey)
@@ -198,7 +241,7 @@ func TestPageDeleteKeyOpensConfirm(t *testing.T) {
 }
 
 func TestPageDeleteKeyWhileFiltering(t *testing.T) {
-	p := newServerPage(t, "orders")
+	p := newBucketPage(t, "orders")
 	next, _ := p.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
 	require.True(t, next.(Page).Filtering())
 
@@ -213,7 +256,7 @@ func TestPageDeleteKeyWhileFiltering(t *testing.T) {
 
 func TestPageOpenDelete(t *testing.T) {
 	t.Run("opens confirmation for buckets", func(t *testing.T) {
-		p := newServerPage(t, "orders")
+		p := newBucketPage(t, "orders")
 		p.focus = FocusBuckets
 
 		cmd := p.openDelete()
@@ -222,7 +265,7 @@ func TestPageOpenDelete(t *testing.T) {
 		assert.IsType(t, modal.OpenMsg{}, cmd())
 	})
 	t.Run("opens confirmation for key", func(t *testing.T) {
-		p := newServerPage(t, "orders")
+		p := newBucketPage(t, "orders")
 		// Bucket 'orders' has key 'test.key'
 		p.focus = FocusKeys
 
@@ -233,7 +276,7 @@ func TestPageOpenDelete(t *testing.T) {
 	})
 
 	t.Run("no buckets, buckets focused", func(t *testing.T) {
-		p := newServerPage(t)
+		p := newBucketPage(t)
 		p.focus = FocusBuckets
 
 		assert.Nil(t, p.openDelete())
@@ -241,7 +284,7 @@ func TestPageOpenDelete(t *testing.T) {
 }
 
 func TestPageDeleteKeyError(t *testing.T) {
-	p := newServerPage(t, "orders")
+	p := newBucketPage(t, "orders")
 	p.focus = FocusKeys
 
 	cmd := p.openDelete()
@@ -271,7 +314,7 @@ func TestPageDeleteKeyError(t *testing.T) {
 
 func TestPageDeleteKeyDialogUnavailable(t *testing.T) {
 	t.Run("no bucket selected", func(t *testing.T) {
-		p := newServerPage(t) // бакетов нет
+		p := newBucketPage(t) // бакетов нет
 
 		d, ok := p.deleteBucketKeyDialog()
 
@@ -297,5 +340,94 @@ func TestPageDeleteKeyDialogUnavailable(t *testing.T) {
 
 		assert.False(t, ok)
 		assert.Nil(t, d)
+	})
+}
+
+func TestParseKeyValue(t *testing.T) {
+	tests := []struct {
+		name      string
+		key       string
+		value     string
+		wantValue string
+		wantErr   bool
+	}{
+		{name: "empty key", key: "", value: "a: 1", wantErr: true},
+		{name: "empty value", key: "k", value: "", wantValue: ""},
+		{name: "plain string", key: "k", value: "hello world", wantValue: "hello world"},
+		{name: "no space after colon", key: "k", value: "a:b", wantValue: "a:b"},
+		{name: "flat object", key: "k", value: "a: x\nb: 2", wantValue: `{"a":"x","b":2}`},
+		{name: "nested object", key: "k", value: "a:\n  b: true", wantValue: `{"a":{"b":true}}`},
+		{name: "array", key: "k", value: "- a\n- b", wantValue: `["a","b"]`},
+		{name: "json input", key: "k", value: `{"b": 1, "a": 2}`, wantValue: `{"a":2,"b":1}`},
+		{name: "html is not escaped", key: "k", value: "a: <x&y>", wantValue: `{"a":"<x&y>"}`},
+		{name: "broken yaml", key: "k", value: "a: [1, 2", wantErr: true},
+		{name: "tab indent", key: "k", value: "a:\n\tb: 1", wantErr: true},
+		{name: "duplicate key", key: "k", value: "a: 1\na: 2", wantErr: true},
+		{name: "numeric key becomes string", key: "k", value: "1: one", wantValue: `{"1":"one"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			key, value, err := parseKeyValue([]string{tt.key, tt.value})
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got value %q", value)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if key != tt.key {
+				t.Errorf("key = %q, want %q", key, tt.key)
+			}
+			if value != tt.wantValue {
+				t.Errorf("value = %q, want %q", value, tt.wantValue)
+			}
+		})
+	}
+}
+
+func TestPageCreateKey(t *testing.T) {
+	t.Run("nothing selected", func(t *testing.T) {
+		d := NewPage(nil, theme.Default(), 0).createBucketKeyDialog()
+
+		assert.Nil(t, d)
+	})
+
+	invalid := []struct {
+		name, key, value, wantErr string
+	}{
+		{"empty key", "", "a: 1", "key cannot be empty"},
+		{"broken yaml", "k", "a: [1, 2", "invalid value"},
+	}
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newBucketPage(t, "config")
+			d := p.createBucketKeyDialog().Resize(100, 30)
+
+			d, cmd := submitKeyValue(t, d, tt.key, tt.value)
+
+			assert.Nil(t, cmd)
+			require.NotNil(t, d, "form must stay open")
+			assert.Contains(t, d.View(), tt.wantErr)
+		})
+	}
+
+	t.Run("creates key", func(t *testing.T) {
+		p := newBucketPage(t, "config")
+
+		d, cmd := submitKeyValue(t, p.createBucketKeyDialog(), "server", "host: localhost\nport: 4222")
+		assert.Nil(t, d, "form must close")
+
+		done := runAction(t, cmd)
+		require.NoError(t, done.Err)
+		assert.Equal(t, `Key "server" was created`, done.Success)
+
+		// замените GetKeyValue на ваш метод чтения ключа
+		got, err := p.client.KeyValue(t.Context(), "config", "server")
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"host":"localhost","port":4222}`, string(got.Value()))
 	})
 }
