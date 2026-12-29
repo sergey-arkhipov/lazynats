@@ -134,12 +134,13 @@ type Model struct {
 
 	gen int // connection generation
 
-	watchVP     viewport.Model
-	watchCancel context.CancelFunc
-	watchID     int
-	watchBucket string
-	watchLines  []string
-	watchNotice string
+	watchVP       viewport.Model
+	watchCancel   context.CancelFunc
+	watchID       int
+	watchBucket   string
+	watchLines    []string
+	watchRendered []string
+	watchNotice   string
 }
 
 // New creates the Buckets tab model.
