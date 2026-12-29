@@ -14,9 +14,9 @@ import (
 	"lazynats/internal/ui/theme"
 )
 
-// newServerPage returns a page connected to an embedded server that has the
+// newBucketPage returns a page connected to an embedded server that has the
 // given buckets, with the list already loaded.
-func newServerPage(t *testing.T, buckets ...string) Page {
+func newBucketPage(t *testing.T, buckets ...string) Page {
 	t.Helper()
 	url := startJetStreamServer(t)
 	for _, name := range buckets {
@@ -120,7 +120,7 @@ func TestPageUpdateActionDone(t *testing.T) {
 }
 
 func TestPageRefresh(t *testing.T) {
-	p := newServerPage(t, "config")
+	p := newBucketPage(t, "config")
 	p.buckets.SetFilterText("nothing")
 
 	next, cmd := p.Refresh()
@@ -141,7 +141,7 @@ func TestPageCreateBucketEmptyName(t *testing.T) {
 }
 
 func TestPageCreateBucket(t *testing.T) {
-	p := newServerPage(t)
+	p := newBucketPage(t)
 
 	d, cmd := submit(p.createBucketDialog(), "config")
 	assert.Nil(t, d, "form must close")
@@ -194,7 +194,7 @@ func TestPageNewKey(t *testing.T) {
 	})
 
 	t.Run("keys focused with bucket opens key dialog", func(t *testing.T) {
-		p := newServerPage(t, "config")
+		p := newBucketPage(t, "config")
 		p.focus = FocusKeys
 
 		_, cmd := p.Update(newKey)
@@ -211,7 +211,7 @@ func TestPageDeleteDialogNothingSelected(t *testing.T) {
 }
 
 func TestPageDeleteBucket(t *testing.T) {
-	p := newServerPage(t, "config")
+	p := newBucketPage(t, "config")
 
 	d, ok := p.deleteBucketDialog()
 	require.True(t, ok)
@@ -229,7 +229,7 @@ func TestPageDeleteBucket(t *testing.T) {
 var deleteKey = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}
 
 func TestPageDeleteKeyOpensConfirm(t *testing.T) {
-	p := newServerPage(t, "orders")
+	p := newBucketPage(t, "orders")
 	p.focus = FocusKeys
 
 	_, cmd := p.Update(deleteKey)
@@ -241,7 +241,7 @@ func TestPageDeleteKeyOpensConfirm(t *testing.T) {
 }
 
 func TestPageDeleteKeyWhileFiltering(t *testing.T) {
-	p := newServerPage(t, "orders")
+	p := newBucketPage(t, "orders")
 	next, _ := p.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
 	require.True(t, next.(Page).Filtering())
 
@@ -256,7 +256,7 @@ func TestPageDeleteKeyWhileFiltering(t *testing.T) {
 
 func TestPageOpenDelete(t *testing.T) {
 	t.Run("opens confirmation for buckets", func(t *testing.T) {
-		p := newServerPage(t, "orders")
+		p := newBucketPage(t, "orders")
 		p.focus = FocusBuckets
 
 		cmd := p.openDelete()
@@ -265,7 +265,7 @@ func TestPageOpenDelete(t *testing.T) {
 		assert.IsType(t, modal.OpenMsg{}, cmd())
 	})
 	t.Run("opens confirmation for key", func(t *testing.T) {
-		p := newServerPage(t, "orders")
+		p := newBucketPage(t, "orders")
 		// Bucket 'orders' has key 'test.key'
 		p.focus = FocusKeys
 
@@ -276,7 +276,7 @@ func TestPageOpenDelete(t *testing.T) {
 	})
 
 	t.Run("no buckets, buckets focused", func(t *testing.T) {
-		p := newServerPage(t)
+		p := newBucketPage(t)
 		p.focus = FocusBuckets
 
 		assert.Nil(t, p.openDelete())
@@ -284,7 +284,7 @@ func TestPageOpenDelete(t *testing.T) {
 }
 
 func TestPageDeleteKeyError(t *testing.T) {
-	p := newServerPage(t, "orders")
+	p := newBucketPage(t, "orders")
 	p.focus = FocusKeys
 
 	cmd := p.openDelete()
@@ -314,7 +314,7 @@ func TestPageDeleteKeyError(t *testing.T) {
 
 func TestPageDeleteKeyDialogUnavailable(t *testing.T) {
 	t.Run("no bucket selected", func(t *testing.T) {
-		p := newServerPage(t) // бакетов нет
+		p := newBucketPage(t) // бакетов нет
 
 		d, ok := p.deleteBucketKeyDialog()
 
@@ -404,7 +404,7 @@ func TestPageCreateKey(t *testing.T) {
 	}
 	for _, tt := range invalid {
 		t.Run(tt.name, func(t *testing.T) {
-			p := newServerPage(t, "config")
+			p := newBucketPage(t, "config")
 			d := p.createBucketKeyDialog().Resize(100, 30)
 
 			d, cmd := submitKeyValue(t, d, tt.key, tt.value)
@@ -416,7 +416,7 @@ func TestPageCreateKey(t *testing.T) {
 	}
 
 	t.Run("creates key", func(t *testing.T) {
-		p := newServerPage(t, "config")
+		p := newBucketPage(t, "config")
 
 		d, cmd := submitKeyValue(t, p.createBucketKeyDialog(), "server", "host: localhost\nport: 4222")
 		assert.Nil(t, d, "form must close")

@@ -14,9 +14,9 @@ import (
 	"lazynats/internal/ui/theme"
 )
 
-// newServerPage returns a page connected to an embedded server that has the
+// newBucketPage returns a page connected to an embedded server that has the
 // given streams, with the list already loaded.
-func newServerPage(t *testing.T, streams ...string) Page {
+func newBucketPage(t *testing.T, streams ...string) Page {
 	t.Helper()
 	url := startJetStreamServer(t)
 	for _, name := range streams {
@@ -94,7 +94,7 @@ func TestPageUpdateActionDone(t *testing.T) {
 }
 
 func TestPageRefresh(t *testing.T) {
-	p := newServerPage(t, "orders")
+	p := newBucketPage(t, "orders")
 	p.streams.SetFilterText("nothing")
 
 	next, cmd := p.Refresh()
@@ -126,7 +126,7 @@ func TestPageCreateDialogValidation(t *testing.T) {
 }
 
 func TestPageCreateStream(t *testing.T) {
-	p := newServerPage(t)
+	p := newBucketPage(t)
 
 	d, cmd := submit(p.createStreamDialog(), "orders", "orders.new, orders.paid")
 	assert.Nil(t, d, "form must close")
@@ -169,7 +169,7 @@ func TestPageDeleteDialogNothingSelected(t *testing.T) {
 
 func TestPageOpenDelete(t *testing.T) {
 	t.Run("opens confirmation for stream", func(t *testing.T) {
-		p := newServerPage(t, "orders")
+		p := newBucketPage(t, "orders")
 		p.focus = FocusStreams
 
 		cmd := p.openDelete()
@@ -179,14 +179,14 @@ func TestPageOpenDelete(t *testing.T) {
 	})
 
 	t.Run("no streams", func(t *testing.T) {
-		p := newServerPage(t)
+		p := newBucketPage(t)
 		p.focus = FocusStreams
 
 		assert.Nil(t, p.openDelete())
 	})
 
 	t.Run("other view focused", func(t *testing.T) {
-		p := newServerPage(t, "orders")
+		p := newBucketPage(t, "orders")
 		p.focus = FocusSubjects
 
 		assert.Nil(t, p.openDelete())
@@ -194,7 +194,7 @@ func TestPageOpenDelete(t *testing.T) {
 }
 
 func TestPageDeleteStream(t *testing.T) {
-	p := newServerPage(t, "orders")
+	p := newBucketPage(t, "orders")
 
 	d, ok := p.deleteStreamDialog()
 	require.True(t, ok)
@@ -215,7 +215,7 @@ func TestSplitSubjects(t *testing.T) {
 var deleteKey = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}
 
 func TestPageDeleteKeyOpensConfirm(t *testing.T) {
-	p := newServerPage(t, "orders")
+	p := newBucketPage(t, "orders")
 
 	_, cmd := p.Update(deleteKey)
 
@@ -226,7 +226,7 @@ func TestPageDeleteKeyOpensConfirm(t *testing.T) {
 }
 
 func TestPageDeleteKeyWhileFiltering(t *testing.T) {
-	p := newServerPage(t, "orders")
+	p := newBucketPage(t, "orders")
 	next, _ := p.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
 	require.True(t, next.(Page).Filtering())
 
