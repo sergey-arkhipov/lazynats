@@ -282,6 +282,17 @@ func (m Model) SelectedBucketName() (string, bool) {
 	return sel.summary.Name, true
 }
 
+// SelectedBucketKey returns the selected key of the currently selected bucket in
+// the list (if the list isn't empty) — used for the delete modals
+// upstream.
+func (m Model) SelectedBucketKey() (string, bool) {
+	sel, ok := m.keysL.SelectedItem().(keyItem)
+	if !ok {
+		return "", false
+	}
+	return sel.key, true
+}
+
 // SetGeneration tags later loads, so that results requested through a
 // previous connection are ignored.
 func (m *Model) SetGeneration(gen int) { m.gen = gen }

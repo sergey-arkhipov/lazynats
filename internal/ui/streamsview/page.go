@@ -97,16 +97,18 @@ func (p Page) Refresh() (tab.Page, tea.Cmd) {
 
 // Hints returns status bar hints for the current mode and focus.
 func (p Page) Hints() []statusbar.Hint {
-	if p.InContentMode() {
+	switch {
+	case p.InContentMode():
 		return statusbar.ContentHints()
-	}
-	if p.focus == FocusStreams {
+	case p.focus == FocusStreams:
 		return statusbar.ListHints()
+	default:
+		return statusbar.SubjectHints()
 	}
-	return statusbar.SubjectHints()
 }
 
-// CreateDialog returns the "new stream" form.
+// createStreamDialog returns the "new stream" form.
+// Additional field can be added to form
 func (p Page) createStreamDialog() modal.Dialog {
 	client, gen := p.client, p.gen
 	form := modal.NewForm(p.theme, "New stream",
@@ -129,7 +131,7 @@ func (p Page) createStreamDialog() modal.Dialog {
 	})
 }
 
-// DeleteDialog asks to delete the selected stream.
+// deleteStreamDialog asks to delete the selected stream.
 func (p Page) deleteStreamDialog() (modal.Dialog, bool) {
 	name, ok := p.SelectedStreamName()
 	if !ok {

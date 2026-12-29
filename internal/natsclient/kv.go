@@ -100,6 +100,18 @@ func (c *Client) DeleteBucket(ctx context.Context, bucket string) error {
 	return nil
 }
 
+// DeleteKey destroy KVEntry in KV
+func (c *Client) DeleteKey(ctx context.Context, bucket, key string) error {
+	kv, err := c.js.KeyValue(ctx, bucket)
+	if err != nil {
+		return fmt.Errorf("cannot open bucket %q: %w", bucket, err)
+	}
+	if err := kv.Delete(ctx, key); err != nil {
+		return fmt.Errorf("delete key %q on bucket %q: %w", key, bucket, err)
+	}
+	return nil
+}
+
 // CreateBucket created KV with most defaults
 func (c *Client) CreateBucket(ctx context.Context, bucket string) error {
 	_, err := c.js.CreateKeyValue(ctx, jetstream.KeyValueConfig{

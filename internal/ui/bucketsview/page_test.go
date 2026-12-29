@@ -20,13 +20,27 @@ func newServerPage(t *testing.T, buckets ...string) Page {
 	t.Helper()
 	url := startJetStreamServer(t)
 	for _, name := range buckets {
-		prepareKVBucket(t, url, name, "", nil)
+		prepareKVBucket(t, url, name, "test.key", nil)
 	}
 	client := newTestClient(t, url)
 	t.Cleanup(client.Close)
 
 	p := NewPage(client, theme.Default(), 1)
-	next, _ := p.Update(p.Init()())
+	next, cmd := p.Update(p.Init()())
+	if cmd == nil {
+		return next.(Page) // бакетов нет, догружать нечего
+	}
+
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
+			if c != nil {
+				next, _ = next.Update(c())
+			}
+		}
+	} else {
+		next, _ = next.Update(msg)
+	}
 	return next.(Page)
 }
 
@@ -173,6 +187,7 @@ var deleteKey = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}
 
 func TestPageDeleteKeyOpensConfirm(t *testing.T) {
 	p := newServerPage(t, "orders")
+	p.focus = FocusKeys
 
 	_, cmd := p.Update(deleteKey)
 
@@ -206,18 +221,81 @@ func TestPageOpenDelete(t *testing.T) {
 		require.NotNil(t, cmd)
 		assert.IsType(t, modal.OpenMsg{}, cmd())
 	})
-
-	t.Run("no buckets", func(t *testing.T) {
-		p := newServerPage(t) // без бакетов
+	t.Run("opens confirmation for key", func(t *testing.T) {
+		p := newServerPage(t, "orders")
+		// Bucket 'orders' has key 'test.key'
 		p.focus = FocusKeys
+
+		cmd := p.openDelete()
+
+		require.NotNil(t, cmd)
+		assert.IsType(t, modal.OpenMsg{}, cmd())
+	})
+
+	t.Run("no buckets, buckets focused", func(t *testing.T) {
+		p := newServerPage(t)
+		p.focus = FocusBuckets
 
 		assert.Nil(t, p.openDelete())
 	})
+}
 
-	t.Run("other view focused", func(t *testing.T) {
-		p := newServerPage(t, "orders")
-		p.focus = FocusKeys
+func TestPageDeleteKeyError(t *testing.T) {
+	p := newServerPage(t, "orders")
+	p.focus = FocusKeys
 
-		assert.Nil(t, p.openDelete())
+	cmd := p.openDelete()
+	require.NotNil(t, cmd)
+	open, ok := cmd().(modal.OpenMsg)
+	require.True(t, ok)
+
+	// нажимаем "y"
+	dialog, cmd := open.Dialog.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	require.NotNil(t, cmd)
+	result, ok := cmd().(modal.ConfirmResultMsg)
+	require.True(t, ok)
+
+	// диалог получает подтверждение и возвращает действие
+	_, cmd = dialog.Update(result)
+	require.NotNil(t, cmd)
+
+	p.client.Close() // DeleteKey должен упасть
+
+	msg := cmd()
+	done, ok := msg.(tab.ActionDoneMsg)
+	require.True(t, ok, "got %T", msg)
+	assert.Error(t, done.Err)
+	assert.Equal(t, pageTitle, done.Owner)
+	assert.Equal(t, 1, done.Gen)
+}
+
+func TestPageDeleteKeyDialogUnavailable(t *testing.T) {
+	t.Run("no bucket selected", func(t *testing.T) {
+		p := newServerPage(t) // бакетов нет
+
+		d, ok := p.deleteBucketKeyDialog()
+
+		assert.False(t, ok)
+		assert.Nil(t, d)
+	})
+
+	t.Run("no key selected", func(t *testing.T) {
+		url := startJetStreamServer(t)
+		prepareKVBucket(t, url, "orders", "test.key", nil)
+		client := newTestClient(t, url)
+		t.Cleanup(client.Close)
+
+		// загружаем только бакеты, команду загрузки ключей не выполняем
+		p := NewPage(client, theme.Default(), 1)
+		next, _ := p.Update(p.Init()())
+		p = next.(Page)
+
+		_, hasBucket := p.SelectedBucketName()
+		require.True(t, hasBucket)
+
+		d, ok := p.deleteBucketKeyDialog()
+
+		assert.False(t, ok)
+		assert.Nil(t, d)
 	})
 }

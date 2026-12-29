@@ -68,18 +68,17 @@ func (p Page) openCreate() tea.Cmd {
 	return nil
 }
 
-// TODO: Удаление сообщений
 func (p Page) openDelete() tea.Cmd {
-	if p.focus == FocusBuckets {
+	switch p.focus {
+	case FocusBuckets:
 		if d, ok := p.deleteBucketDialog(); ok {
-			return modal.Open(d) // former CreateDialog
+			return modal.Open(d)
+		}
+	case FocusKeys:
+		if d, ok := p.deleteBucketKeyDialog(); ok {
+			return modal.Open(d)
 		}
 	}
-	// subject, ok := p.SelectedSubject()
-	// if !ok {
-	// 	return nil
-	// }
-	// return modal.Open(p.deleteMsg(subject))
 	return nil
 }
 
@@ -106,7 +105,8 @@ func (p Page) Hints() []statusbar.Hint {
 	return statusbar.SubjectHints()
 }
 
-// CreateDialog returns the "new bucket" form.
+// createBucketDialog returns the "new bucket" form.
+// Additional fields can be added to form
 func (p Page) createBucketDialog() modal.Dialog {
 	client, gen := p.client, p.gen
 	form := modal.NewForm(p.theme, "New bucket (KV)", "enter — create · esc — cancel",
@@ -132,4 +132,21 @@ func (p Page) deleteBucketDialog() (modal.Dialog, bool) {
 		fmt.Sprintf("Bucket %q will be destroyed along with all keys. This action is irreversible.", name), true)
 	return modal.ConfirmDialog(confirm, tab.Action(pageTitle, p.gen, fmt.Sprintf("Bucket %q deleted", name),
 		func(ctx context.Context) error { return client.DeleteBucket(ctx, name) })), true
+}
+
+// DeleteDialog asks to destroy the selected bucket.
+func (p Page) deleteBucketKeyDialog() (modal.Dialog, bool) {
+	name, ok := p.SelectedBucketName()
+	if !ok {
+		return nil, false
+	}
+	key, ok := p.SelectedBucketKey()
+	if !ok {
+		return nil, false
+	}
+	client := p.client
+	confirm := modal.NewConfirm(p.theme, "Delete key",
+		fmt.Sprintf("Key %q in bucket %q will be destroyed. This action is irreversible.", key, name), true)
+	return modal.ConfirmDialog(confirm, tab.Action(pageTitle, p.gen, fmt.Sprintf("Key %q deleted", key),
+		func(ctx context.Context) error { return client.DeleteKey(ctx, name, key) })), true
 }

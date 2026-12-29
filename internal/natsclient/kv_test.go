@@ -7,6 +7,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // seedKV puts a value into an existing KV bucket using an independent
@@ -296,6 +298,43 @@ func TestBucketKeys_NonExistentBucketFails(t *testing.T) {
 
 	if _, err := c.BucketKeys(context.Background(), uniqueBucketName(t, "does-not-exist")); err == nil {
 		t.Error("expected an error listing keys of a non-existent bucket")
+	}
+}
+
+func TestDeleteKey(t *testing.T) {
+	tests := []struct {
+		name    string
+		bucket  string // пусто = созданный в тесте
+		key     string
+		wantErr bool
+	}{
+		{name: "existing key", key: "zeta"},
+		{name: "invalid key", key: "wrong key", wantErr: true},
+		{name: "missing bucket", bucket: "non-existed", key: "zeta", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			url := startJetStreamServer(t)
+			c := newTestClient(t, url)
+			ctx := context.Background()
+
+			bucket := uniqueBucketName(t, "orders")
+			require.NoError(t, c.CreateBucket(ctx, bucket))
+			seedKV(t, url, bucket, "zeta", "1")
+
+			if tt.bucket != "" {
+				bucket = tt.bucket
+			}
+
+			err := c.DeleteKey(ctx, bucket, tt.key)
+
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+		})
 	}
 }
 
