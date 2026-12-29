@@ -120,23 +120,36 @@ func TestDeleteBucketThroughConfirm(t *testing.T) {
 
 	// "n" cancels, "y" deletes.
 	for _, answer := range []string{"n", "y"} {
-		m, _ = press(t, m, "d")
+		var cmd tea.Cmd
+		m, cmd = press(t, m, "d")
+		if cmd == nil {
+			t.Fatal("d must open the delete confirmation")
+		}
+		m, _ = send(t, m, cmd()) // modal.OpenMsg
 		if m.dialog == nil || !strings.Contains(m.View(), "del-me") {
 			t.Fatal("expected delete confirmation for del-me")
 		}
-		var cmd tea.Cmd
+
 		m, cmd = press(t, m, answer)
-		m, cmd = send(t, m, cmd())
+		m, cmd = send(t, m, cmd()) // modal.ConfirmResultMsg
 		if m.dialog != nil {
 			t.Fatal("dialog must be closed")
 		}
+
 		if answer == "n" {
+			if cmd != nil {
+				t.Fatal("cancel must not start an action")
+			}
 			if _, err := client.BucketStatus(t.Context(), "del-me"); err != nil {
 				t.Fatalf("cancel must keep the bucket: %v", err)
 			}
 			continue
 		}
-		m, _ = send(t, m, cmd())
+
+		if cmd == nil {
+			t.Fatal("confirm must start the deletion")
+		}
+		m, _ = send(t, m, cmd()) // результат удаления
 	}
 	if _, err := client.BucketStatus(t.Context(), "del-me"); err == nil {
 		t.Error("bucket must be deleted")

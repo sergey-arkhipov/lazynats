@@ -38,7 +38,7 @@ var NewKey = key.NewBinding(
 // DeleteKey opens the create dialog of the focused view.
 var DeleteKey = key.NewBinding(
 	key.WithKeys("d"), // same keys as the former global New
-	key.WithHelp("n", "delete"),
+	key.WithHelp("d", "delete"),
 )
 
 // ActionDoneMsg is the result of a create/delete command.

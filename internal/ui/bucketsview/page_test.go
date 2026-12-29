@@ -147,7 +147,7 @@ func TestPageNewKeyOutsideBuckets(t *testing.T) {
 }
 
 func TestPageDeleteDialogNothingSelected(t *testing.T) {
-	d, ok := NewPage(nil, theme.Default(), 0).DeleteDialog()
+	d, ok := NewPage(nil, theme.Default(), 0).deleteBucketDialog()
 
 	assert.False(t, ok)
 	assert.Nil(t, d)
@@ -156,7 +156,7 @@ func TestPageDeleteDialogNothingSelected(t *testing.T) {
 func TestPageDeleteBucket(t *testing.T) {
 	p := newServerPage(t, "config")
 
-	d, ok := p.DeleteDialog()
+	d, ok := p.deleteBucketDialog()
 	require.True(t, ok)
 	assert.Contains(t, d.Resize(100, 30).View(), `"config"`)
 
