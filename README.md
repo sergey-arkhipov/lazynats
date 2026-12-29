@@ -61,23 +61,6 @@ rather than a typed command.
 - [Viper](https://github.com/spf13/viper) — config file + auto-env `LAZYNATS_*`
 - [atotto/clipboard](https://github.com/atotto/clipboard) — copy panel content to system clipboard
 
-## Structure
-
-```
-main.go                      entrypoint: flags, calls app.Run
-internal/config              Config{NatsURL, ThemePath} via viper, Load/Save
-internal/natsclient          everything that knows about nats.go: Connect, streams, KV, messages
-internal/app                 wiring + bubbletea.Program
-internal/ui/theme            Palette + Theme (lipgloss styles), external YAML theme loader
-internal/ui/keys             global and list keymaps
-internal/ui/contentview      content panel: subject messages / key value + copy to clipboard
-internal/ui/streamsview      Streams tab: stream list + subjects (+ message viewer on Enter)
-internal/ui/bucketsview      Buckets tab: bucket list + keys (+ value viewer on Enter)
-internal/ui/statusbar        bottom bar: connection status + contextual key hints
-internal/ui/modal            modal dialogs / confirmations [TODO: уточнить назначение]
-internal/ui/root             root model: tabs, layout, routing, key-guard against filter input
-```
-
 ## Run
 
 ```bash
@@ -134,12 +117,16 @@ List (Streams / Buckets):
 - `r` — refresh current tab
 - `s` — choose a server (`n` in the dialog — enter a new URL)
 - `q` / `ctrl+c` — quit
+- `n` — create stream/message or bucket/key value
+- `d` — delete stream or bucket/key
 
 Content view (after `enter` / `l` on a subject or key):
 
 - `esc` / `h` / `←` — back to list
 - `j` / `k`, `pgup` / `pgdn` — scroll (bubbles/viewport)
 - `y` — copy all panel content to system clipboard
+- `g / home` — go to top
+- `G / end` — go to end
 - `q` — quit
 
 ## Theme / customization
@@ -254,23 +241,6 @@ lazynats написан именно для того, чтобы закрыть 
 - [Viper](https://github.com/spf13/viper) — конфиг-файл + автоматическое чтение env `LAZYNATS_*`
 - [atotto/clipboard](https://github.com/atotto/clipboard) — копирование содержимого панели в системный буфер обмена
 
-## Структура
-
-```
-main.go                      точка входа: флаги, вызов app.Run
-internal/config              Config{NatsURL, ThemePath} через viper, Load/Save
-internal/natsclient          всё, что знает про nats.go: Connect, стримы, KV, сообщения
-internal/app                 связывание компонентов + bubbletea.Program
-internal/ui/theme            Palette + Theme (стили lipgloss), загрузчик внешней YAML-темы
-internal/ui/keys             глобальные и списочные keymap-ы
-internal/ui/contentview      панель содержимого: сообщения subject-а / значение ключа + копирование в буфер
-internal/ui/streamsview      вкладка Streams: список стримов + subject-ы (+ просмотр сообщения по Enter)
-internal/ui/bucketsview      вкладка Buckets: список бакетов + ключи (+ просмотр значения по Enter)
-internal/ui/statusbar        нижняя панель: статус соединения + контекстные подсказки по клавишам
-internal/ui/modal            модальные диалоги / подтверждения [TODO: уточнить назначение]
-internal/ui/root             корневая модель: вкладки, разметка, роутинг, блокировка хоткеев при вводе фильтра
-```
-
 ## Запуск
 
 ```bash
@@ -327,6 +297,8 @@ go build -o lazynats .
 - `enter` — открыть панель содержимого (то же, что `l` на правой панели)
 - `r` — обновить текущую вкладку
 - `s` — выбор сервера (`n` в окне — ввести новый URL)
+- `n` — создать стрим/сообщение или бакет/ключ-значение
+- `d` — удалить стрим или бакет/ключ
 - `q` / `ctrl+c` — выход
 
 Панель содержимого (после `enter` / `l` на subject-е или ключе):
@@ -334,6 +306,8 @@ go build -o lazynats .
 - `esc` / `h` / `←` — назад к списку
 - `j` / `k`, `pgup` / `pgdn` — прокрутка (bubbles/viewport)
 - `y` — скопировать всё содержимое панели в системный буфер обмена
+- `g / home` — переход в начало
+- `G / end` — переход в конец
 - `q` — выход
 
 ## Тема / кастомизация
