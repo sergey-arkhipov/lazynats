@@ -7,6 +7,7 @@ import (
 
 	"github.com/atotto/clipboard"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -112,10 +113,15 @@ func formatEntry(e jetstream.KeyValueEntry) string {
 }
 
 func (m Model) watchView() string {
+	wrapStyle := func(style lipgloss.Style, text string) string {
+		return style.Render(text)
+	}
+	th := m.theme
+
 	title := m.theme.Title.Render("Watch: " + m.watchBucket)
 	help := "esc — back · j/k — move · y — copy"
 	if m.watchNotice != "" {
-		help = m.watchNotice + " · " + help
+		help = help + " · " + wrapStyle(th.Success, m.watchNotice)
 	}
 	help = m.theme.Muted.Render(ansi.Truncate(help, m.watchVP.Width, "…"))
 	return title + "\n" + help + "\n" + m.watchVP.View()
