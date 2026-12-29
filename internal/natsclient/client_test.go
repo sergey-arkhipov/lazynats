@@ -4,52 +4,13 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-func setupTestClient(t *testing.T) *Client {
-	t.Helper()
-
-	s, err := server.NewServer(&server.Options{
-		Host:      "127.0.0.1",
-		Port:      -1,
-		JetStream: true,
-		StoreDir:  t.TempDir(),
-		NoLog:     true,
-		NoSigs:    true,
-	})
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-	go s.Start()
-	if !s.ReadyForConnections(10 * time.Second) {
-		s.Shutdown()
-		t.Fatal("nats server did not become ready")
-	}
-	t.Cleanup(s.Shutdown)
-
-	c, err := Connect(context.Background(), Options{URL: s.ClientURL()})
-	if err != nil {
-		t.Fatalf("connect: %v", err)
-	}
-	t.Cleanup(func() { c.Close() })
-	return c
-}
-
-// publish helper
-func publish(t *testing.T, c *Client, subject string) {
-	t.Helper()
-	if err := c.nc.Publish(subject, []byte("test")); err != nil {
-		t.Fatalf("publish to %q: %v", subject, err)
-	}
-}
-
 func TestListStreams(t *testing.T) {
 	c := setupTestClient(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// empty stream
 	if err := c.CreateStream(ctx, "users", []string{"USERS.*"}); err != nil {

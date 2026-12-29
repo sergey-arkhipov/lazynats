@@ -389,7 +389,7 @@ func TestKeyValue_ReturnsLatestRevisionAfterOverwrite(t *testing.T) {
 func TestKeyValue_MissingKeyFails(t *testing.T) {
 	url := startJetStreamServer(t)
 	c := newTestClient(t, url)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	bucket := uniqueBucketName(t, "config")
 	if err := c.CreateBucket(ctx, bucket); err != nil {
@@ -408,6 +408,39 @@ func TestKeyValue_NonExistentBucketFails(t *testing.T) {
 	if _, err := c.KeyValue(context.Background(), uniqueBucketName(t, "does-not-exist"), "key"); err == nil {
 		t.Error("expected an error getting a key from a non-existent bucket")
 	}
+}
+
+func TestCreateKeyValue(t *testing.T) {
+	t.Run("success create keyValue", func(t *testing.T) {
+		url := startJetStreamServer(t)
+		c := newTestClient(t, url)
+		ctx := t.Context()
+
+		bucket := uniqueBucketName(t, "config")
+		if err := c.CreateBucket(ctx, bucket); err != nil {
+			t.Fatalf("CreateBucket() error = %v", err)
+		}
+
+		err := c.CreateKeyValue(ctx, bucket, "new.key", "test Value")
+		require.NoError(t, err)
+		keyEntry, err := c.KeyValue(ctx, bucket, "new.key")
+		require.NoError(t, err)
+		assert.Equal(t, "new.key", keyEntry.Key(), "Key not created")
+		assert.Equal(t, "test Value", string(keyEntry.Value()), "Key not created")
+	})
+	t.Run("fail create keyValue", func(t *testing.T) {
+		url := startJetStreamServer(t)
+		c := newTestClient(t, url)
+		ctx := t.Context()
+
+		bucket := uniqueBucketName(t, "config")
+		if err := c.CreateBucket(ctx, bucket); err != nil {
+			t.Fatalf("CreateBucket() error = %v", err)
+		}
+
+		err := c.CreateKeyValue(ctx, bucket, "wrong key", "test Value")
+		require.Error(t, err)
+	})
 }
 
 // ---------------------------------------------------------------------

@@ -123,6 +123,19 @@ func (c *Client) CreateBucket(ctx context.Context, bucket string) error {
 	return nil
 }
 
+// CreateKeyValue created KV with most defaults
+func (c *Client) CreateKeyValue(ctx context.Context, bucket, key, value string) error {
+	kv, err := c.js.KeyValue(ctx, bucket)
+	if err != nil {
+		return fmt.Errorf("cannot open bucket %q: %w", bucket, err)
+	}
+	_, err = kv.Put(ctx, key, []byte(value))
+	if err != nil {
+		return fmt.Errorf("create key %q on bucket %q: %w", key, bucket, err)
+	}
+	return nil
+}
+
 // BucketStatus bucket info
 func (c *Client) BucketStatus(ctx context.Context, bucket string) (jetstream.KeyValueStatus, error) {
 	kv, err := c.js.KeyValue(ctx, bucket)
