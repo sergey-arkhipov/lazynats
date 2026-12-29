@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/atotto/clipboard"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nats-io/nats.go/jetstream"
@@ -28,6 +29,16 @@ type watchEventMsg struct {
 	ok      bool
 }
 
+type watchCopiedMsg struct{ err error }
+
+func (m Model) copyWatchCmd() tea.Cmd {
+	// строка собирается сразу, новые события её уже не изменят
+	text := ansi.Strip(strings.Join(m.watchLines, "\n"))
+	return func() tea.Msg {
+		return watchCopiedMsg{err: clipboard.WriteAll(text)}
+	}
+}
+
 func (m Model) startWatch() (Model, tea.Cmd) {
 	bucket, ok := m.SelectedBucketName()
 	if !ok {
@@ -40,6 +51,7 @@ func (m Model) startWatch() (Model, tea.Cmd) {
 	m.watchID++
 	m.watchBucket = bucket
 	m.watchLines = nil
+	m.watchNotice = ""
 	m.watchVP.SetContent("")
 	m.mode = modeWatch
 
@@ -80,13 +92,15 @@ func (m *Model) addWatchLine(line string) {
 func (m *Model) renderWatch() {
 	out := make([]string, len(m.watchLines))
 	for i, l := range m.watchLines {
+		// на экране: одно событие в одну строку, с обрезкой
+		l = strings.NewReplacer("\r", "", "\n", " ", "\t", " ").Replace(l)
 		out[i] = ansi.Truncate(l, m.watchVP.Width, "…")
 	}
 	m.watchVP.SetContent(strings.Join(out, "\n"))
 }
 
 func formatEntry(e jetstream.KeyValueEntry) string {
-	op, val := "PUT", strings.Join(strings.Fields(ansi.Strip(string(e.Value()))), " ")
+	op, val := "PUT", ansi.Strip(string(e.Value())) // значение без обрезки
 	switch e.Operation() {
 	case jetstream.KeyValueDelete:
 		op, val = "DEL", ""
@@ -99,6 +113,10 @@ func formatEntry(e jetstream.KeyValueEntry) string {
 
 func (m Model) watchView() string {
 	title := m.theme.Title.Render("Watch: " + m.watchBucket)
-	help := m.theme.Muted.Render("esc — назад · j/k — прокрутка")
+	help := "esc — back · j/k — move · y — copy"
+	if m.watchNotice != "" {
+		help = m.watchNotice + " · " + help
+	}
+	help = m.theme.Muted.Render(ansi.Truncate(help, m.watchVP.Width, "…"))
 	return title + "\n" + help + "\n" + m.watchVP.View()
 }

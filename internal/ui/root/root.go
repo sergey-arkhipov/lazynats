@@ -242,6 +242,12 @@ func (m *Model) handleConnected(msg connswitch.ResultMsg) tea.Cmd {
 
 	// Dialogs opened while dialing refer to the old server.
 	m.dialog = nil
+	// Stop bucket watcher
+	for _, p := range m.pages {
+		if s, ok := p.(interface{ StopWatch() }); ok {
+			s.StopWatch()
+		}
+	}
 	m.client.Close()
 	m.client = msg.Client
 

@@ -100,10 +100,13 @@ func (p Page) Hints() []statusbar.Hint {
 		return statusbar.ContentHints()
 	}
 	if p.focus == FocusBuckets {
-		return statusbar.ListHints()
+		return statusbar.ListHints(statusbar.Hint{Key: "w", Action: "watch"})
 	}
 	return statusbar.SubjectHints()
 }
+
+// StopWatch watcher
+func (p Page) StopWatch() { p.Model.StopWatch() }
 
 // createBucketDialog returns the "new bucket" form.
 // Additional fields can be added to form

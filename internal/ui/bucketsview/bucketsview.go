@@ -139,6 +139,7 @@ type Model struct {
 	watchID     int
 	watchBucket string
 	watchLines  []string
+	watchNotice string
 }
 
 // New creates the Buckets tab model.
@@ -391,7 +392,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		if !msg.ok {
-			m.addWatchLine("— watch закрыт —")
+			m.addWatchLine("— watch closed —")
 			return m, nil
 		}
 		if msg.entry == nil {
@@ -400,6 +401,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.addWatchLine(formatEntry(msg.entry))
 		}
 		return m, waitWatch(msg.gen, msg.id, msg.ch)
+
+	case watchCopiedMsg:
+		m.watchNotice = "copied! "
+		if msg.err != nil {
+			m.watchNotice = "copy error: " + msg.err.Error()
+		}
+		return m, nil
 
 	case tea.KeyMsg:
 		// While the filter input is actively being edited, forward the key
@@ -438,12 +446,14 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.StopWatch()
 				m.mode = modeList
 				return m, nil
+			case "y":
+				return m, m.copyWatchCmd()
 			}
 			var cmd tea.Cmd
 			m.watchVP, cmd = m.watchVP.Update(msg)
 			return m, cmd
 		}
-		if msg.String() == "w" && m.mode == modeList {
+		if msg.String() == "w" && m.mode == modeList && m.focus == FocusBuckets {
 			return m.startWatch()
 		}
 

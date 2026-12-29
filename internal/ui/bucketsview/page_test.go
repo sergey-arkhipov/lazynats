@@ -82,7 +82,7 @@ func TestNewPage(t *testing.T) {
 
 func TestPageHints(t *testing.T) {
 	p := NewPage(nil, theme.Default(), 0)
-	assert.Equal(t, statusbar.ListHints(), p.Hints())
+	assert.Equal(t, statusbar.ListHints(statusbar.Hint{Key: "w", Action: "watch"}), p.Hints())
 
 	p.focus = FocusKeys
 	assert.Equal(t, statusbar.SubjectHints(), p.Hints())
