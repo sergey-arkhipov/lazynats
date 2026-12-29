@@ -19,7 +19,9 @@ import (
 	"lazynats/internal/ui/contentview"
 	"lazynats/internal/ui/format"
 	"lazynats/internal/ui/keys"
+	"lazynats/internal/ui/panel"
 	"lazynats/internal/ui/theme"
+	"lazynats/internal/ui/wrapdelegate"
 )
 
 const defaultTimeout = 5 * time.Second
@@ -34,25 +36,11 @@ const (
 )
 
 // mode — right panel mode: key list or value viewer.
-type mode int
+type mode = panel.Mode
 
 const (
-	modeList mode = iota
-	modeContent
-)
-
-// layoutKind — horizontal side-by-side or vertical stack.
-type layoutKind int
-
-const (
-	layoutHorizontal layoutKind = iota
-	layoutVertical
-)
-
-const (
-	minListWidth = 20
-	maxListWidth = 50
-	listRatio    = 3
+	modeList    = panel.ModeList
+	modeContent = panel.ModeContent
 )
 
 // --- list.Item implementations ---------------------------------------------
@@ -139,7 +127,7 @@ type Model struct {
 	mode  mode
 
 	width, height int
-	layout        layoutKind
+	layout        panel.Layout
 
 	err error
 
@@ -156,19 +144,21 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 		Foreground(lipgloss.Color(th.Palette.Muted)).
 		BorderForeground(lipgloss.Color(th.Palette.BorderFocus))
 
-	buckets := list.New(nil, delegate, 0, 0)
+	buckets := list.New(nil, wrapdelegate.New(th, true), 0, 0)
 	buckets.Title = "Buckets"
-	buckets.SetShowStatusBar(false)
+	buckets.SetShowStatusBar(true)
 	buckets.SetFilteringEnabled(true)
 	buckets.Styles.Title = th.Title
 	buckets.DisableQuitKeybindings()
+	// buckets.SetShowHelp(false)
 
-	keysL := list.New(nil, delegate, 0, 0)
+	keysL := list.New(nil, wrapdelegate.New(th, false), 0, 0)
 	keysL.Title = "Keys"
-	keysL.SetShowStatusBar(false)
+	keysL.SetShowStatusBar(true)
 	keysL.SetFilteringEnabled(true)
 	keysL.Styles.Title = th.Title
 	keysL.DisableQuitKeybindings()
+	keysL.SetShowPagination(true)
 
 	return Model{
 		client:  client,
@@ -248,32 +238,11 @@ func (m Model) loadBucketStatusCmd(bucket string) tea.Cmd {
 // SetSize fits both columns into the available area (roughly 1/3 - 2/3).
 func (m *Model) SetSize(width, height int) {
 	m.width, m.height = width, height
+	m.layout = panel.Split(m.theme.PanelBorder, width, height)
 
-	// How many characters the border + padding eat up.
-	frameW := m.theme.PanelBorder.GetHorizontalFrameSize() // usually 4
-	frameH := m.theme.PanelBorder.GetVerticalFrameSize()   // usually 2 (top/bottom border)
-
-	if width < minListWidth*2+frameW*2 {
-		m.layout = layoutVertical
-		half := height / 2
-		innerW := width - frameW
-		innerH := half - frameH
-
-		m.buckets.SetSize(innerW, innerH)
-		m.keysL.SetSize(innerW, innerH)
-		m.content.SetSize(innerW, innerH)
-		return
-	}
-
-	m.layout = layoutHorizontal
-	left := width / listRatio
-	left = max(left, minListWidth+frameW)
-	left = min(left, maxListWidth+frameW)
-	right := width - left
-
-	m.buckets.SetSize(left-frameW, height-frameH)
-	m.keysL.SetSize(right-frameW, height-frameH)
-	m.content.SetSize(right-frameW, height-frameH)
+	m.buckets.SetSize(m.layout.LeftW, m.layout.LeftH)
+	m.keysL.SetSize(m.layout.RightW, m.layout.RightH)
+	m.content.SetSize(m.layout.RightW, m.layout.RightH)
 }
 
 // Focused returns the currently active panel.
@@ -340,16 +309,16 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.gen != m.gen {
 			return m, nil
 		}
-		if msg.err != nil {
-			m.err = msg.err
-			return m, nil
-		}
 		// Guard against a stale response: if the user filtered/moved to a
 		// different bucket while this request was in flight, an older
 		// request for a previously-selected bucket could complete after
 		// a newer one and clobber the key list with the wrong content.
 		sel, ok := m.buckets.SelectedItem().(bucketItem)
 		if !ok || sel.summary.Name != msg.bucket {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.err = msg.err
 			return m, nil
 		}
 		m.err = nil
@@ -534,19 +503,11 @@ func (m Model) View() string {
 		rightStyle = th.PanelBorderOn
 	}
 
-	left := leftStyle.Render(m.buckets.View())
-
-	var right string
+	right := m.keysL.View()
 	if m.mode == modeContent {
-		right = rightStyle.Render(m.content.View())
-	} else {
-		right = rightStyle.Render(m.keysL.View())
+		right = m.content.View()
 	}
-
-	if m.layout == layoutVertical {
-		return lipgloss.JoinVertical(lipgloss.Left, left, right)
-	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+	return m.layout.Render(leftStyle, rightStyle, m.buckets.View(), right)
 }
 
 func subtitleForValue(bucket string, e entrySnapshot) string {

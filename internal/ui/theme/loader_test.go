@@ -101,6 +101,7 @@ success: "#777777"
 warning: "#888888"
 selection_bg: "#999999"
 selection_fg: "#aaaaaa"
+filter_match: "#eeeeee"
 `
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatalf("write file: %v", err)
@@ -124,11 +125,12 @@ selection_fg: "#aaaaaa"
 			SelectionBg: "#999999",
 			SelectionFg: "#aaaaaa",
 			// JSON-поля не заданы в YAML → берутся из DefaultPalette()
-			JSONKey:  DefaultPalette().JSONKey,
-			JSONStr:  DefaultPalette().JSONStr,
-			JSONNum:  DefaultPalette().JSONNum,
-			JSONLit:  DefaultPalette().JSONLit,
-			JSONPunc: DefaultPalette().JSONPunc,
+			JSONKey:     DefaultPalette().JSONKey,
+			JSONStr:     DefaultPalette().JSONStr,
+			JSONNum:     DefaultPalette().JSONNum,
+			JSONLit:     DefaultPalette().JSONLit,
+			JSONPunc:    DefaultPalette().JSONPunc,
+			FilterMatch: "#eeeeee",
 		}
 
 		if !reflect.DeepEqual(th.Palette, want) {

@@ -5,6 +5,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
+	"log"
+	"os"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -29,6 +32,12 @@ func Run(opts Options, programOpts ...tea.ProgramOption) error {
 	if err != nil {
 		return err
 	}
+	// Debug log: включается переменной окружения DEBUG
+	logFile, err := setupLogging("debug.log")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = logFile.Close() }()
 	p := tea.NewProgram(deps.Model, append([]tea.ProgramOption{tea.WithAltScreen()}, programOpts...)...)
 	final, err := p.Run()
 	// The connection may have been switched, so close the current one.
@@ -104,4 +113,18 @@ func Setup(opts Options) (*Dependencies, error) {
 		Client: client,
 		Model:  m,
 	}, nil
+}
+
+// setupLogging включает лог в файл, если задана переменная DEBUG,
+// иначе отключает вывод log.
+func setupLogging(path string) (io.Closer, error) {
+	if os.Getenv("DEBUG") == "" {
+		log.SetOutput(io.Discard)
+		return io.NopCloser(nil), nil
+	}
+	f, err := tea.LogToFile(path, "dbg")
+	if err != nil {
+		return nil, fmt.Errorf("open debug log: %w", err)
+	}
+	return f, nil
 }

@@ -7,9 +7,12 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/nats-io/nats-server/v2/server"
 
+	"lazynats/internal/config"
 	"lazynats/internal/natsclient"
+	"lazynats/internal/ui/connswitch"
 	"lazynats/internal/ui/tab"
 	"lazynats/internal/ui/theme"
 )
@@ -107,61 +110,6 @@ func TestQuitAndEsc(t *testing.T) {
 	}
 }
 
-func TestDialogLifecycle(t *testing.T) {
-	m := newTestModel(t)
-	m, _ = press(t, m, "d")
-	if m.dialog != nil {
-		t.Fatal("nothing selected: no delete dialog expected")
-	}
-
-	m, _ = press(t, m, "n")
-	if m.dialog == nil || !strings.Contains(m.View(), "New stream") {
-		t.Fatal("expected the new stream form")
-	}
-
-	// Validation error keeps the form open.
-	m, _ = press(t, m, "enter") // to the second field
-	m, cmd := press(t, m, "enter")
-	m, _ = send(t, m, cmd())
-	if !strings.Contains(m.View(), "stream name cannot be empty") {
-		t.Errorf("expected validation error:\n%s", m.View())
-	}
-
-	m, cmd = press(t, m, "esc")
-	m, _ = send(t, m, cmd())
-	if m.dialog != nil {
-		t.Error("esc must close the dialog")
-	}
-}
-
-func TestCreateBucketThroughForm(t *testing.T) {
-	m := newTestModel(t)
-	m, _ = press(t, m, "tab")
-	m, _ = press(t, m, "n")
-	m, _ = press(t, m, "cfg")
-	m, cmd := press(t, m, "enter")
-	m, cmd = send(t, m, cmd()) // form answer
-	if m.dialog != nil || cmd == nil {
-		t.Fatal("expected closed dialog and a create command")
-	}
-	done, ok := cmd().(tab.ActionDoneMsg)
-	if !ok || done.Err != nil {
-		t.Fatalf("unexpected result: %#v", done)
-	}
-	m, _ = send(t, m, done)
-	if m.banner != `Bucket "cfg" created` || m.bannerDanger {
-		t.Errorf("banner = %q, danger = %v", m.banner, m.bannerDanger)
-	}
-}
-
-func TestActionError(t *testing.T) {
-	m := newTestModel(t)
-	m, _ = send(t, m, tab.ActionDoneMsg{Err: errors.New("fail")})
-	if m.banner != "fail" || !m.bannerDanger {
-		t.Errorf("banner = %q, danger = %v", m.banner, m.bannerDanger)
-	}
-}
-
 func TestDeleteBucketThroughConfirm(t *testing.T) {
 	url := startJetStreamServer(t)
 	prepareKVBucket(t, url, "del-me")
@@ -172,28 +120,125 @@ func TestDeleteBucketThroughConfirm(t *testing.T) {
 
 	// "n" cancels, "y" deletes.
 	for _, answer := range []string{"n", "y"} {
-		m, _ = press(t, m, "d")
+		var cmd tea.Cmd
+		m, cmd = press(t, m, "d")
+		if cmd == nil {
+			t.Fatal("d must open the delete confirmation")
+		}
+		m, _ = send(t, m, cmd()) // modal.OpenMsg
 		if m.dialog == nil || !strings.Contains(m.View(), "del-me") {
 			t.Fatal("expected delete confirmation for del-me")
 		}
-		var cmd tea.Cmd
+
 		m, cmd = press(t, m, answer)
-		m, cmd = send(t, m, cmd())
+		m, cmd = send(t, m, cmd()) // modal.ConfirmResultMsg
 		if m.dialog != nil {
 			t.Fatal("dialog must be closed")
 		}
+
 		if answer == "n" {
+			if cmd != nil {
+				t.Fatal("cancel must not start an action")
+			}
 			if _, err := client.BucketStatus(t.Context(), "del-me"); err != nil {
 				t.Fatalf("cancel must keep the bucket: %v", err)
 			}
 			continue
 		}
-		m, _ = send(t, m, cmd())
+
+		if cmd == nil {
+			t.Fatal("confirm must start the deletion")
+		}
+		m, _ = send(t, m, cmd()) // результат удаления
 	}
 	if _, err := client.BucketStatus(t.Context(), "del-me"); err == nil {
 		t.Error("bucket must be deleted")
 	}
 	if m.banner != `Bucket "del-me" deleted` {
 		t.Errorf("banner = %q", m.banner)
+	}
+}
+
+// "n" goes to the page, and the OpenMsg it returns opens the dialog.
+func TestOpenAndResizeDialog(t *testing.T) {
+	m := newTestModel(t)
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m, _ = press(t, m, "tab") // Buckets
+	m.banner = "old banner"
+
+	m, cmd := press(t, m, "n")
+	if cmd == nil {
+		t.Fatal("expected a command that opens the dialog")
+	}
+	m, _ = send(t, m, cmd())
+
+	if m.dialog == nil || !strings.Contains(m.View(), "New bucket") {
+		t.Fatalf("expected the new bucket dialog:\n%s", m.View())
+	}
+	if m.banner != "" {
+		t.Errorf("banner = %q, want empty", m.banner)
+	}
+
+	// The dialog fills the screen, so its view shows the size it was given.
+	for _, size := range []tea.WindowSizeMsg{{Width: 100, Height: 30}, {Width: 120, Height: 40}} {
+		m, _ = send(t, m, size)
+		w, h := lipgloss.Width(m.View()), lipgloss.Height(m.View())
+		if w != size.Width || h != size.Height {
+			t.Errorf("dialog size = %dx%d, want %dx%d", w, h, size.Width, size.Height)
+		}
+	}
+}
+
+func TestBanner(t *testing.T) {
+	tests := []struct {
+		name   string
+		msg    tab.ActionDoneMsg
+		want   string
+		danger bool
+	}{
+		{"success", tab.ActionDoneMsg{Success: "created"}, "created", false},
+		{"error", tab.ActionDoneMsg{Success: "created", Err: errors.New("fail")}, "fail", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel(t)
+			m, _ = send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+			m, _ = send(t, m, tt.msg)
+
+			if m.banner != tt.want || m.bannerDanger != tt.danger {
+				t.Errorf("banner = %q, danger = %v", m.banner, m.bannerDanger)
+			}
+			if !strings.Contains(m.View(), tt.want) {
+				t.Errorf("View() has no banner %q:\n%s", tt.want, m.View())
+			}
+		})
+	}
+}
+
+func TestStaleConnectionResult(t *testing.T) {
+	m := newTestModel(t)
+	current := m.client
+
+	// Adjust the signature to connswitch.DialFunc.
+	dial := func(config.Connection) (*natsclient.Client, error) {
+		return nil, errors.New("dial failed")
+	}
+	m = m.WithConnections(nil, current.ConnectedURL(), dial)
+
+	m, first := send(t, m, connswitch.RequestMsg{Conn: config.Connection{Name: "first"}})
+	m, _ = send(t, m, connswitch.RequestMsg{Conn: config.Connection{Name: "second"}})
+
+	// The answer for "first" arrives after "second" was requested.
+	m, cmd := send(t, m, first())
+
+	if cmd != nil {
+		t.Error("stale result must not start anything")
+	}
+	if m.client != current || m.gen != 0 {
+		t.Error("stale result must not switch the client")
+	}
+	if m.bannerDanger || !strings.Contains(m.banner, "second") {
+		t.Errorf("banner = %q, want the pending connection", m.banner)
 	}
 }

@@ -29,6 +29,7 @@ type Palette struct {
 	JSONNum     string `yaml:"json_num"`
 	JSONLit     string `yaml:"json_lit"`
 	JSONPunc    string `yaml:"json_punc"`
+	FilterMatch string `yaml:"filter_match"`
 }
 
 // DefaultPalette — default dark theme
@@ -50,6 +51,7 @@ func DefaultPalette() Palette {
 		JSONNum:     "#79C0FF",
 		JSONLit:     "#FF7B72",
 		JSONPunc:    "#C9D1D9",
+		FilterMatch: "#f9e2af",
 	}
 }
 
@@ -80,6 +82,8 @@ type Theme struct {
 	// Label / Value — колонки "Messages:" / "123"
 	Label lipgloss.Style
 	Value lipgloss.Style
+	// Выделение поиска
+	FilterMatch lipgloss.Style
 }
 
 // New  Theme from Palette.
@@ -140,6 +144,10 @@ func New(p Palette) Theme {
 			Width(18), // фиксированная ширина колонки — ровное выравнивание
 		Value: lipgloss.NewStyle().
 			Foreground(lipgloss.Color(p.Foreground)),
+		FilterMatch: lipgloss.NewStyle().
+			Foreground(lipgloss.Color(p.FilterMatch)).
+			Bold(true).
+			Underline(true),
 	}
 }
 

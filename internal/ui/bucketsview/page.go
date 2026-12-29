@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	bkey "github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"lazynats/internal/natsclient"
@@ -33,15 +34,53 @@ func (p Page) Title() string { return pageTitle }
 
 // Update handles messages and reloads the list after own actions.
 func (p Page) Update(msg tea.Msg) (tab.Page, tea.Cmd) {
-	if done, ok := msg.(tab.ActionDoneMsg); ok {
-		if done.Owner == pageTitle && done.Gen == p.gen && done.Err == nil {
+	switch msg := msg.(type) {
+	case tab.ActionDoneMsg:
+		if msg.Owner == pageTitle && msg.Gen == p.gen && msg.Err == nil {
 			return p, p.Init()
 		}
 		return p, nil
+	case tea.KeyMsg:
+		// While filtering, the key is text for the filter.
+		if bkey.Matches(msg, tab.NewKey) && !p.Filtering() {
+			return p, p.openCreate()
+		}
+		if bkey.Matches(msg, tab.DeleteKey) && !p.Filtering() {
+			return p, p.openDelete()
+		}
+
 	}
 	var cmd tea.Cmd
 	p.Model, cmd = p.Model.Update(msg)
 	return p, cmd
+}
+
+// TODO: Добавить создание ключа бакета
+func (p Page) openCreate() tea.Cmd {
+	if p.focus == FocusBuckets {
+		return modal.Open(p.createBucketDialog())
+	}
+	// subject, ok := p.SelectedSubject()
+	// if !ok {
+	// 	return nil
+	// }
+	// return modal.Open(p.publishDialog(subject))
+	return nil
+}
+
+// TODO: Удаление сообщений
+func (p Page) openDelete() tea.Cmd {
+	if p.focus == FocusBuckets {
+		if d, ok := p.deleteBucketDialog(); ok {
+			return modal.Open(d) // former CreateDialog
+		}
+	}
+	// subject, ok := p.SelectedSubject()
+	// if !ok {
+	// 	return nil
+	// }
+	// return modal.Open(p.deleteMsg(subject))
+	return nil
 }
 
 // Resize fits the tab into the given area.
@@ -56,16 +95,19 @@ func (p Page) Refresh() (tab.Page, tea.Cmd) {
 	return p, p.Init()
 }
 
-// Hints returns status bar hints for the current mode.
+// Hints returns status bar hints for the current mode and focus.
 func (p Page) Hints() []statusbar.Hint {
 	if p.InContentMode() {
 		return statusbar.ContentHints()
 	}
-	return statusbar.ListHints()
+	if p.focus == FocusBuckets {
+		return statusbar.ListHints()
+	}
+	return statusbar.SubjectHints()
 }
 
 // CreateDialog returns the "new bucket" form.
-func (p Page) CreateDialog() modal.Dialog {
+func (p Page) createBucketDialog() modal.Dialog {
 	client, gen := p.client, p.gen
 	form := modal.NewForm(p.theme, "New bucket (KV)", "enter — create · esc — cancel",
 		[]modal.FieldSpec{{Label: "Name", Placeholder: "config"}})
@@ -80,7 +122,7 @@ func (p Page) CreateDialog() modal.Dialog {
 }
 
 // DeleteDialog asks to destroy the selected bucket.
-func (p Page) DeleteDialog() (modal.Dialog, bool) {
+func (p Page) deleteBucketDialog() (modal.Dialog, bool) {
 	name, ok := p.SelectedBucketName()
 	if !ok {
 		return nil, false

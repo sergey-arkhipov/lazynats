@@ -7,16 +7,13 @@ import "github.com/charmbracelet/bubbles/key"
 
 // GlobalKeyMap — key combinations that work in any application context.
 type GlobalKeyMap struct {
-	Quit       key.Binding
-	NextTab    key.Binding
-	PrevTab    key.Binding
-	FocusLeft  key.Binding
-	FocusRight key.Binding
-	Refresh    key.Binding
-	Help       key.Binding
-	New        key.Binding
-	Delete     key.Binding
-
+	Quit        key.Binding
+	NextTab     key.Binding
+	PrevTab     key.Binding
+	FocusLeft   key.Binding
+	FocusRight  key.Binding
+	Refresh     key.Binding
+	Help        key.Binding
 	Connections key.Binding
 }
 
@@ -51,17 +48,9 @@ func DefaultGlobal() GlobalKeyMap {
 			key.WithKeys("?"),
 			key.WithHelp("?", "help"),
 		),
-		New: key.NewBinding(
-			key.WithKeys("n"),
-			key.WithHelp("n", "create"),
-		),
 		Connections: key.NewBinding(
 			key.WithKeys("s"),
 			key.WithHelp("s", "server"),
-		),
-		Delete: key.NewBinding(
-			key.WithKeys("d"),
-			key.WithHelp("d", "delete"),
 		),
 	}
 }
@@ -73,6 +62,8 @@ type ListKeyMap struct {
 	Select    key.Binding
 	Info      key.Binding
 	Consumers key.Binding
+	New       key.Binding
+	Delete    key.Binding
 }
 
 // DefaultList — default keys navigation.
@@ -97,6 +88,14 @@ func DefaultList() ListKeyMap {
 		Consumers: key.NewBinding(
 			key.WithKeys("c"),
 			key.WithHelp("c", "consumers"),
+		),
+		New: key.NewBinding(
+			key.WithKeys("c"),
+			key.WithHelp("n", "create"),
+		),
+		Delete: key.NewBinding(
+			key.WithKeys("d"),
+			key.WithHelp("d", "delete"),
 		),
 	}
 }

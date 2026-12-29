@@ -138,8 +138,8 @@ func TestSetSize(t *testing.T) {
 	if m.width != 120 || m.height != 40 {
 		t.Errorf("size = (%d,%d), want (120,40)", m.width, m.height)
 	}
-	if m.layout != layoutHorizontal {
-		t.Errorf("layout = %v, want layoutHorizontal", m.layout)
+	if m.layout.Vertical {
+		t.Error("layout is vertical, want horizontal")
 	}
 }
 
@@ -235,7 +235,9 @@ func TestUpdateKeysLoaded(t *testing.T) {
 
 func TestUpdateKeysLoadedError(t *testing.T) {
 	m := newTestModel()
-	newM, _ := m.Update(keysLoadedMsg{err: errors.New("fail")})
+	m, _ = m.Update(bucketsLoadedMsg{gen: m.gen, items: []natsclient.BucketSummary{{Name: "a"}}})
+
+	newM, _ := m.Update(keysLoadedMsg{gen: m.gen, bucket: "a", err: errors.New("fail")})
 	if newM.err == nil {
 		t.Error("expected err to be set")
 	}

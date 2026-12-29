@@ -6,7 +6,6 @@ package streamsview
 import (
 	"context"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -20,7 +19,9 @@ import (
 	"lazynats/internal/ui/contentview"
 	"lazynats/internal/ui/format"
 	"lazynats/internal/ui/keys"
+	"lazynats/internal/ui/panel"
 	"lazynats/internal/ui/theme"
+	"lazynats/internal/ui/wrapdelegate"
 )
 
 const (
@@ -39,25 +40,11 @@ const (
 )
 
 // mode — right panel - subjects or messages (content)
-type mode int
+type mode = panel.Mode
 
 const (
-	modeList mode = iota
-	modeContent
-)
-
-// Dynamic layout
-const (
-	minListWidth = 20 // minimum for list readability
-	maxListWidth = 50 // maximum to prevent the right panel from collapsing to zero
-	listRatio    = 3  // denominator: left = width / listRatio, but clamped
-)
-
-type layoutKind int
-
-const (
-	layoutHorizontal layoutKind = iota
-	layoutVertical              // steak
+	modeList    = panel.ModeList
+	modeContent = panel.ModeContent
 )
 
 // --- list.Item  ---------------------------------------------
@@ -115,47 +102,6 @@ type SelectedStreamMsg struct {
 	Name string
 }
 
-// subjectDelegate renders each subject on up to 2 lines instead of
-// truncating to one, so long NATS subjects (which share long common
-// prefixes and differ only in the tail) stay readable in the list.
-// Styling mirrors the theming applied to the default delegate in New,
-// so selection colors/border stay consistent across both lists.
-type subjectDelegate struct {
-	styles list.DefaultItemStyles
-}
-
-func newSubjectDelegate(th theme.Theme) subjectDelegate {
-	styles := list.NewDefaultItemStyles()
-	styles.SelectedTitle = styles.SelectedTitle.
-		Foreground(lipgloss.Color(th.Palette.SelectionFg)).
-		BorderForeground(lipgloss.Color(th.Palette.BorderFocus))
-	// there's no SelectedDesc here since subjects have no description
-	// line, but NormalTitle/SelectedTitle cover both wrapped lines since
-	// we render them as a single styled block
-	return subjectDelegate{styles: styles}
-}
-
-func (d subjectDelegate) Height() int                         { return 2 }
-func (d subjectDelegate) Spacing() int                        { return 1 }
-func (d subjectDelegate) Update(tea.Msg, *list.Model) tea.Cmd { return nil }
-
-func (d subjectDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
-	si, ok := item.(subjectItem)
-	if !ok {
-		return
-	}
-
-	width := max(m.Width()-4, 1)
-
-	lines := wrapTwoLines(si.subject, width)
-
-	style := d.styles.NormalTitle
-	if index == m.Index() {
-		style = d.styles.SelectedTitle
-	}
-	_, _ = fmt.Fprint(w, style.Render(lines))
-}
-
 // --- model ---------------------------------------------------------------
 
 // Model — tab Streams state.
@@ -172,7 +118,7 @@ type Model struct {
 	mode  mode
 
 	width, height int
-	layout        layoutKind
+	layout        panel.Layout
 
 	loadingMessages bool
 	err             error
@@ -190,19 +136,22 @@ func New(client *natsclient.Client, th theme.Theme) Model {
 		Foreground(lipgloss.Color(th.Palette.Muted)).
 		BorderForeground(lipgloss.Color(th.Palette.BorderFocus))
 
-	streams := list.New(nil, delegate, 0, 0)
+	streams := list.New(nil, wrapdelegate.New(th, true), 0, 0)
 	streams.Title = "Streams"
-	streams.SetShowStatusBar(false)
+	streams.SetShowStatusBar(true)
 	streams.SetFilteringEnabled(true)
 	streams.Styles.Title = th.Title
 	streams.DisableQuitKeybindings()
+	// streams.SetShowHelp(false)
 
-	subjects := list.New(nil, newSubjectDelegate(th), 0, 0)
+	subjects := list.New(nil, wrapdelegate.New(th, false), 0, 0)
 	subjects.Title = "Subjects"
-	subjects.SetShowStatusBar(false)
+	subjects.SetShowStatusBar(true)
 	subjects.SetFilteringEnabled(true)
 	subjects.Styles.Title = th.Title
 	subjects.DisableQuitKeybindings()
+	// subjects.SetShowHelp(true)
+	// subjects.Paginator.Type = 0
 
 	return Model{
 		client:   client,
@@ -274,30 +223,11 @@ func (m Model) loadStreamConsumersCmd(name string) tea.Cmd {
 // SetSize  set layout window size.
 func (m *Model) SetSize(width, height int) {
 	m.width, m.height = width, height
+	m.layout = panel.Split(m.theme.PanelBorder, width, height)
 
-	// border + padding
-	frameW := m.theme.PanelBorder.GetHorizontalFrameSize() // usual 4
-	frameH := m.theme.PanelBorder.GetVerticalFrameSize()   // usual 2 (up/down border)
-
-	if width < minListWidth*2+frameW*2 {
-		m.layout = layoutVertical
-		half := height / 2
-		innerW := width - frameW
-		innerH := half - frameH
-
-		m.streams.SetSize(innerW, innerH)
-		m.subjects.SetSize(innerW, innerH)
-		m.content.SetSize(innerW, innerH)
-		return
-	}
-
-	m.layout = layoutHorizontal
-	left := min(max(width/listRatio, minListWidth+frameW), maxListWidth+frameW)
-	right := width - left
-
-	m.streams.SetSize(left-frameW, height-frameH)
-	m.subjects.SetSize(right-frameW, height-frameH)
-	m.content.SetSize(right-frameW, height-frameH)
+	m.streams.SetSize(m.layout.LeftW, m.layout.LeftH)
+	m.subjects.SetSize(m.layout.RightW, m.layout.RightH)
+	m.content.SetSize(m.layout.RightW, m.layout.RightH)
 }
 
 // Focused returns the current focus (for the status bar/top hints).
@@ -363,7 +293,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.err != nil {
 			// Не передаем ошибку в модель, рендерим здесь.
 			// m.err = msg.err
-			errText := m.theme.Danger.Width(m.width).Render("Error: " + msg.err.Error())
+			errText := m.theme.Danger.Width(m.layout.RightW).Render("Error: " + msg.err.Error())
 			body := errText + "\n\n"
 			m.content.SetContent(msg.subject, subtitleForMessages(msg.stream, len(msg.items)), body)
 			return m, nil
@@ -431,15 +361,23 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.focus = FocusStreams
 				return m, nil
 			}
-		case bkey.Matches(msg, m.keys.Info):
-			if m.focus == FocusStreams {
-				return m.enterStreamInfoMode()
-			}
-		case bkey.Matches(msg, m.keys.Consumers):
-			if m.focus == FocusStreams {
-				return m.enterStreamConsumersMode()
-			}
 		}
+		// в последнюю очередь клавиши конкретной панели
+		var (
+			next    Model
+			cmd     tea.Cmd
+			handled bool
+		)
+		switch m.focus {
+		case FocusStreams:
+			next, cmd, handled = m.handleStreamsKey(msg)
+		case FocusSubjects:
+			next, cmd, handled = m.handleSubjectsKey(msg)
+		}
+		if handled {
+			return next, cmd
+		}
+
 	}
 
 	if m.mode == modeContent {
@@ -547,19 +485,11 @@ func (m Model) View() string {
 		rightStyle = th.PanelBorderOn
 	}
 
-	left := leftStyle.Render(m.streams.View())
-
-	var right string
+	right := m.subjects.View()
 	if m.mode == modeContent {
-		right = rightStyle.Render(m.content.View())
-	} else {
-		right = rightStyle.Render(m.subjects.View())
+		right = m.content.View()
 	}
-
-	if m.layout == layoutVertical {
-		return lipgloss.JoinVertical(lipgloss.Left, left, right)
-	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+	return m.layout.Render(leftStyle, rightStyle, m.streams.View(), right)
 }
 
 func subtitleForMessages(stream string, count int) string {
@@ -655,21 +585,20 @@ func formatConsumers(items []natsclient.ConsumerInfo, th theme.Theme) string {
 	return strings.Join(lines, "\n")
 }
 
-// wrapTwoLines hard-wraps s to at most 2 lines of the given width,
-// truncating with an ellipsis on the second line if it still doesn't fit.
-// Subjects have no spaces, so this is a straight character-level wrap
-// rather than word-wrap.
-func wrapTwoLines(s string, width int) string {
-	runes := []rune(s)
-	if len(runes) <= width {
-		return s
+// Key binding
+func (m Model) handleStreamsKey(msg tea.KeyMsg) (Model, tea.Cmd, bool) {
+	switch {
+	case bkey.Matches(msg, m.keys.Info):
+		next, cmd := m.enterStreamInfoMode()
+		return next, cmd, true
+	case bkey.Matches(msg, m.keys.Consumers):
+		next, cmd := m.enterStreamConsumersMode()
+		return next, cmd, true
 	}
-	first := string(runes[:width])
-	rest := runes[width:]
-	if len(rest) <= width {
-		return first + "\n" + string(rest)
-	}
-	const ellipsis = "…"
-	tail := max(width-lipgloss.Width(ellipsis), 0)
-	return first + "\n" + string(rest[:tail]) + ellipsis
+	return m, nil, false
+}
+
+func (m Model) handleSubjectsKey(_ tea.KeyMsg) (Model, tea.Cmd, bool) {
+	// пока своих клавиш нет, новые добавлять сюда
+	return m, nil, false
 }

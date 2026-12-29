@@ -1,6 +1,8 @@
 package main
 
 import (
+	"io"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,6 +45,11 @@ func TestParseFlags(t *testing.T) {
 			args:    []string{"-badflag"},
 			wantErr: true,
 		},
+		{
+			name:    "help flag",
+			args:    []string{"-h"},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -79,4 +86,21 @@ func TestRun_VersionShort(t *testing.T) {
 func TestRun_ParseError(t *testing.T) {
 	code := run([]string{"-badflag"})
 	assert.Equal(t, 1, code)
+}
+
+func TestRun_RunError(t *testing.T) {
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	stderrOrig := os.Stderr
+	os.Stderr = w
+	t.Cleanup(func() { os.Stderr = stderrOrig })
+
+	code := run([]string{"-c", "does-not-exist.yaml"})
+
+	err = w.Close()
+	require.NoError(t, err)
+	out, _ := io.ReadAll(r)
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, string(out), "lazynats:")
 }

@@ -58,18 +58,6 @@ func TestDefaultGlobal(t *testing.T) {
 			wantKeys: []string{"?"},
 			wantHelp: key.Help{Key: "?", Desc: "help"},
 		},
-		{
-			name:     "New",
-			got:      km.New,
-			wantKeys: []string{"n"},
-			wantHelp: key.Help{Key: "n", Desc: "create"},
-		},
-		{
-			name:     "Delete",
-			got:      km.Delete,
-			wantKeys: []string{"d"},
-			wantHelp: key.Help{Key: "d", Desc: "delete"},
-		},
 	}
 
 	for _, tt := range tests {

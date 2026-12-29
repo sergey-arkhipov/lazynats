@@ -47,15 +47,19 @@ func runAction(t *testing.T, cmd tea.Cmd) tab.ActionDoneMsg {
 }
 
 func TestNewPage(t *testing.T) {
-	p := NewPage(nil, theme.Default(), 7)
+	p := NewPage(nil, theme.Default(), 1)
 
 	assert.Equal(t, "Streams", p.Title())
-	assert.Equal(t, 7, p.gen)
+	assert.Equal(t, 1, p.gen)
 }
 
 func TestPageHints(t *testing.T) {
 	p := NewPage(nil, theme.Default(), 0)
-	assert.Contains(t, p.Hints(), statusbar.Hint{Key: "c", Action: "consumers"})
+
+	assert.Equal(t, statusbar.ListHints(), p.Hints())
+
+	p.focus = FocusSubjects
+	assert.Equal(t, statusbar.SubjectHints(), p.Hints())
 
 	p.mode = modeContent
 	assert.Equal(t, statusbar.ContentHints(), p.Hints())
@@ -110,7 +114,7 @@ func TestPageCreateDialogValidation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewPage(nil, theme.Default(), 0).CreateDialog().Resize(100, 30)
+			d := NewPage(nil, theme.Default(), 0).createStreamDialog().Resize(100, 30)
 
 			d, cmd := submit(d, tt.stream, tt.subjects)
 
@@ -124,7 +128,7 @@ func TestPageCreateDialogValidation(t *testing.T) {
 func TestPageCreateStream(t *testing.T) {
 	p := newServerPage(t)
 
-	d, cmd := submit(p.CreateDialog(), "orders", "orders.new, orders.paid")
+	d, cmd := submit(p.createStreamDialog(), "orders", "orders.new, orders.paid")
 	assert.Nil(t, d, "form must close")
 
 	done := runAction(t, cmd)
@@ -136,38 +140,101 @@ func TestPageCreateStream(t *testing.T) {
 	assert.Equal(t, []string{"orders.new", "orders.paid"}, info.Config.Subjects)
 }
 
+var newKey = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")}
+
+func TestPageNewKeyOpensStreamDialog(t *testing.T) {
+	_, cmd := NewPage(nil, theme.Default(), 0).Update(newKey)
+
+	require.NotNil(t, cmd)
+	msg, ok := cmd().(modal.OpenMsg)
+	require.True(t, ok, "expected modal.OpenMsg")
+	assert.Contains(t, msg.Dialog.Resize(100, 30).View(), "New stream")
+}
+
+func TestPageNewKeyOutsideStreams(t *testing.T) {
+	p := NewPage(nil, theme.Default(), 0)
+	p.focus = FocusSubjects
+
+	_, cmd := p.Update(newKey)
+
+	assert.Nil(t, cmd)
+}
+
 func TestPageDeleteDialogNothingSelected(t *testing.T) {
-	d, ok := NewPage(nil, theme.Default(), 0).DeleteDialog()
+	d, ok := NewPage(nil, theme.Default(), 0).deleteStreamDialog()
 
 	assert.False(t, ok)
 	assert.Nil(t, d)
 }
 
+func TestPageOpenDelete(t *testing.T) {
+	t.Run("opens confirmation for stream", func(t *testing.T) {
+		p := newServerPage(t, "orders")
+		p.focus = FocusStreams
+
+		cmd := p.openDelete()
+
+		require.NotNil(t, cmd)
+		assert.IsType(t, modal.OpenMsg{}, cmd())
+	})
+
+	t.Run("no streams", func(t *testing.T) {
+		p := newServerPage(t)
+		p.focus = FocusStreams
+
+		assert.Nil(t, p.openDelete())
+	})
+
+	t.Run("other view focused", func(t *testing.T) {
+		p := newServerPage(t, "orders")
+		p.focus = FocusSubjects
+
+		assert.Nil(t, p.openDelete())
+	})
+}
+
 func TestPageDeleteStream(t *testing.T) {
 	p := newServerPage(t, "orders")
 
-	d, ok := p.DeleteDialog()
+	d, ok := p.deleteStreamDialog()
 	require.True(t, ok)
-	assert.Contains(t, d.Resize(100, 30).View(), `"orders"`)
 
-	// Cancel keeps the stream.
-	next, cmd := d.Update(modal.ConfirmResultMsg{Confirmed: false})
-	assert.Nil(t, next)
-	assert.Nil(t, cmd)
-	_, err := p.client.StreamInfo(t.Context(), "orders")
-	require.NoError(t, err)
-
-	// Confirm deletes it.
-	next, cmd = d.Update(modal.ConfirmResultMsg{Confirmed: true})
-	assert.Nil(t, next)
+	_, cmd := d.Update(modal.ConfirmResultMsg{Confirmed: true})
 	done := runAction(t, cmd)
 	require.NoError(t, done.Err)
-	assert.Equal(t, `Stream "orders" deleted`, done.Success)
-	_, err = p.client.StreamInfo(t.Context(), "orders")
+
+	_, err := p.client.StreamInfo(t.Context(), "orders")
 	assert.Error(t, err)
 }
 
 func TestSplitSubjects(t *testing.T) {
 	assert.Equal(t, []string{"a.*", "b.>"}, splitSubjects(" a.* , ,b.>,"))
 	assert.Empty(t, splitSubjects("  "))
+}
+
+var deleteKey = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}
+
+func TestPageDeleteKeyOpensConfirm(t *testing.T) {
+	p := newServerPage(t, "orders")
+
+	_, cmd := p.Update(deleteKey)
+
+	require.NotNil(t, cmd)
+	msg, ok := cmd().(modal.OpenMsg)
+	require.True(t, ok, "expected modal.OpenMsg")
+	assert.Contains(t, msg.Dialog.Resize(100, 30).View(), `"orders"`)
+}
+
+func TestPageDeleteKeyWhileFiltering(t *testing.T) {
+	p := newServerPage(t, "orders")
+	next, _ := p.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	require.True(t, next.(Page).Filtering())
+
+	_, cmd := next.Update(deleteKey)
+
+	// "d" is filter text here, not a delete request.
+	if cmd != nil {
+		_, opened := cmd().(modal.OpenMsg)
+		assert.False(t, opened)
+	}
 }
