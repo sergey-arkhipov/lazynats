@@ -4,7 +4,7 @@
 
 **English** | [Русский](#top-ru)
 
-![coverage](https://img.shields.io/badge/coverage-97.1%25-brightgreen)
+![coverage](https://img.shields.io/badge/coverage-98.5%25-brightgreen)
 ![build](https://github.com/sergey-arkhipov/lazynats/actions/workflows/ci.yml/badge.svg)
 ![release](https://img.shields.io/github/v/release/sergey-arkhipov/lazynats)
 ![license](https://img.shields.io/github/license/sergey-arkhipov/lazynats)
