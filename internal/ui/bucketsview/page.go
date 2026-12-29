@@ -68,19 +68,18 @@ func (p Page) openCreate() tea.Cmd {
 	return nil
 }
 
-// TODO: Удаление сообщений
+// TODO: Удаление ключ
 func (p Page) openDelete() tea.Cmd {
 	if p.focus == FocusBuckets {
 		if d, ok := p.deleteBucketDialog(); ok {
 			return modal.Open(d) // former CreateDialog
 		}
 	}
-	// subject, ok := p.SelectedSubject()
-	// if !ok {
-	// 	return nil
-	// }
-	// return modal.Open(p.deleteMsg(subject))
-	return nil
+	key, ok := p.deleteBucketKey()
+	if !ok {
+		return nil
+	}
+	return modal.Open(key)
 }
 
 // Resize fits the tab into the given area.
@@ -132,4 +131,21 @@ func (p Page) deleteBucketDialog() (modal.Dialog, bool) {
 		fmt.Sprintf("Bucket %q will be destroyed along with all keys. This action is irreversible.", name), true)
 	return modal.ConfirmDialog(confirm, tab.Action(pageTitle, p.gen, fmt.Sprintf("Bucket %q deleted", name),
 		func(ctx context.Context) error { return client.DeleteBucket(ctx, name) })), true
+}
+
+// DeleteDialog asks to destroy the selected bucket.
+func (p Page) deleteBucketKey() (modal.Dialog, bool) {
+	name, ok := p.SelectedBucketName()
+	if !ok {
+		return nil, false
+	}
+	key, ok := p.SelectedBucketKey()
+	if !ok {
+		return nil, false
+	}
+	client := p.client
+	confirm := modal.NewConfirm(p.theme, "Delete key",
+		fmt.Sprintf("Key %q in bucket %q will be destroyed. This action is irreversible.", key, name), true)
+	return modal.ConfirmDialog(confirm, tab.Action(pageTitle, p.gen, fmt.Sprintf("Key %q deleted", key),
+		func(ctx context.Context) error { return client.DeleteKey(ctx, name, key) })), true
 }
