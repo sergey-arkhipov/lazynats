@@ -103,7 +103,7 @@ func TestPageRefresh(t *testing.T) {
 	assert.IsType(t, bucketsLoadedMsg{}, cmd())
 }
 
-func TestPageCreateDialogEmptyName(t *testing.T) {
+func TestPageCreateBucketEmptyName(t *testing.T) {
 	d := NewPage(nil, theme.Default(), 0).createBucketDialog().Resize(100, 30)
 
 	d, cmd := submit(d, "")
@@ -167,4 +167,57 @@ func TestPageDeleteBucket(t *testing.T) {
 	assert.Equal(t, `Bucket "config" deleted`, done.Success)
 	_, err := p.client.BucketStatus(t.Context(), "config")
 	assert.Error(t, err)
+}
+
+var deleteKey = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}
+
+func TestPageDeleteKeyOpensConfirm(t *testing.T) {
+	p := newServerPage(t, "orders")
+
+	_, cmd := p.Update(deleteKey)
+
+	require.NotNil(t, cmd)
+	msg, ok := cmd().(modal.OpenMsg)
+	require.True(t, ok, "expected modal.OpenMsg")
+	assert.Contains(t, msg.Dialog.Resize(100, 30).View(), `"orders"`)
+}
+
+func TestPageDeleteKeyWhileFiltering(t *testing.T) {
+	p := newServerPage(t, "orders")
+	next, _ := p.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	require.True(t, next.(Page).Filtering())
+
+	_, cmd := next.Update(deleteKey)
+
+	// "d" is filter text here, not a delete request.
+	if cmd != nil {
+		_, opened := cmd().(modal.OpenMsg)
+		assert.False(t, opened)
+	}
+}
+
+func TestPageOpenDelete(t *testing.T) {
+	t.Run("opens confirmation for buckets", func(t *testing.T) {
+		p := newServerPage(t, "orders")
+		p.focus = FocusBuckets
+
+		cmd := p.openDelete()
+
+		require.NotNil(t, cmd)
+		assert.IsType(t, modal.OpenMsg{}, cmd())
+	})
+
+	t.Run("no buckets", func(t *testing.T) {
+		p := newServerPage(t) // без бакетов
+		p.focus = FocusKeys
+
+		assert.Nil(t, p.openDelete())
+	})
+
+	t.Run("other view focused", func(t *testing.T) {
+		p := newServerPage(t, "orders")
+		p.focus = FocusKeys
+
+		assert.Nil(t, p.openDelete())
+	})
 }
