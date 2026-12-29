@@ -189,11 +189,6 @@ func (m *Model) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return cmd, true
 	case bkey.Matches(msg, m.global.Connections) && m.conns.Enabled():
 		m.open(m.conns.Dialog())
-	case bkey.Matches(msg, m.global.Delete):
-		m.banner = ""
-		if d, ok := m.pages[m.active].DeleteDialog(); ok {
-			m.open(d)
-		}
 	default:
 		return nil, false
 	}
@@ -298,15 +293,3 @@ func (m Model) renderTabs() string {
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, rendered...)
 }
-
-// clampHeight cuts off the bottom lines that do not fit into the terminal.
-// func clampHeight(s string, height int) string {
-// 	if height <= 0 {
-// 		return s
-// 	}
-// 	lines := strings.Split(s, "\n")
-// 	if len(lines) <= height {
-// 		return s
-// 	}
-// 	return strings.Join(lines[:height], "\n")
-// }

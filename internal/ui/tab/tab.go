@@ -8,7 +8,6 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"lazynats/internal/ui/modal"
 	"lazynats/internal/ui/statusbar"
 )
 
@@ -28,15 +27,18 @@ type Page interface {
 	// so global hotkeys must not be intercepted.
 	Filtering() bool
 	Hints() []statusbar.Hint
-
-	// DeleteDialog returns false if nothing is selected.
-	DeleteDialog() (modal.Dialog, bool)
 }
 
 // NewKey opens the create dialog of the focused view.
 var NewKey = key.NewBinding(
 	key.WithKeys("n"), // same keys as the former global New
 	key.WithHelp("n", "new"),
+)
+
+// DeleteKey opens the create dialog of the focused view.
+var DeleteKey = key.NewBinding(
+	key.WithKeys("d"), // same keys as the former global New
+	key.WithHelp("n", "delete"),
 )
 
 // ActionDoneMsg is the result of a create/delete command.

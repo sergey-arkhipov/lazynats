@@ -160,7 +160,7 @@ func TestPageNewKeyOutsideStreams(t *testing.T) {
 }
 
 func TestPageDeleteDialogNothingSelected(t *testing.T) {
-	d, ok := NewPage(nil, theme.Default(), 0).DeleteDialog()
+	d, ok := NewPage(nil, theme.Default(), 0).deleteStreamDialog()
 
 	assert.False(t, ok)
 	assert.Nil(t, d)
@@ -169,7 +169,7 @@ func TestPageDeleteDialogNothingSelected(t *testing.T) {
 func TestPageDeleteStream(t *testing.T) {
 	p := newServerPage(t, "orders")
 
-	d, ok := p.DeleteDialog()
+	d, ok := p.deleteStreamDialog()
 	require.True(t, ok)
 	assert.Contains(t, d.Resize(100, 30).View(), `"orders"`)
 

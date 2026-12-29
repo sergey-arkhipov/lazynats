@@ -46,12 +46,16 @@ func (p Page) Update(msg tea.Msg) (tab.Page, tea.Cmd) {
 		if bkey.Matches(msg, tab.NewKey) && !p.Filtering() {
 			return p, p.openCreate()
 		}
+		if bkey.Matches(msg, tab.DeleteKey) && !p.Filtering() {
+			return p, p.openDelete()
+		}
 	}
 	var cmd tea.Cmd
 	p.Model, cmd = p.Model.Update(msg)
 	return p, cmd
 }
 
+// TODO: Создание сообщений в стрим
 func (p Page) openCreate() tea.Cmd {
 	if p.focus == FocusStreams {
 		return modal.Open(p.createStreamDialog()) // former CreateDialog
@@ -61,6 +65,21 @@ func (p Page) openCreate() tea.Cmd {
 	// 	return nil
 	// }
 	// return modal.Open(p.publishDialog(subject))
+	return nil
+}
+
+// TODO: Удаление сообщений
+func (p Page) openDelete() tea.Cmd {
+	if p.focus == FocusStreams {
+		if d, ok := p.deleteStreamDialog(); ok {
+			return modal.Open(d) // former CreateDialog
+		}
+	}
+	// subject, ok := p.SelectedSubject()
+	// if !ok {
+	// 	return nil
+	// }
+	// return modal.Open(p.deleteMsg(subject))
 	return nil
 }
 
@@ -111,7 +130,7 @@ func (p Page) createStreamDialog() modal.Dialog {
 }
 
 // DeleteDialog asks to delete the selected stream.
-func (p Page) DeleteDialog() (modal.Dialog, bool) {
+func (p Page) deleteStreamDialog() (modal.Dialog, bool) {
 	name, ok := p.SelectedStreamName()
 	if !ok {
 		return nil, false
