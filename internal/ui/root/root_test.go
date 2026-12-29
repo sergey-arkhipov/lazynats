@@ -216,6 +216,21 @@ func TestBanner(t *testing.T) {
 	}
 }
 
+func TestBannerClearedOnRefresh(t *testing.T) {
+	m := newTestModel(t)
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m, _ = send(t, m, tab.ActionDoneMsg{Err: errors.New("boom-banner")})
+
+	m, _ = send(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+
+	if m.banner != "" {
+		t.Errorf("banner = %q, want empty", m.banner)
+	}
+	if strings.Contains(m.View(), "boom-banner") {
+		t.Errorf("View() still has banner:\n%s", m.View())
+	}
+}
+
 func TestStaleConnectionResult(t *testing.T) {
 	m := newTestModel(t)
 	current := m.client
