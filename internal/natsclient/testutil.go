@@ -144,52 +144,28 @@ func publish(t *testing.T, c *Client, subject string) {
 // Helpers
 // ---------------------------------------------------------------------
 
-func createStream(t *testing.T, url, name string, retention jetstream.RetentionPolicy, subjects ...string) {
+func createStream(t *testing.T, c *Client, name string, retention jetstream.RetentionPolicy, subjects ...string) {
 	t.Helper()
 
-	nc, err := nats.Connect(url)
-	if err != nil {
-		t.Fatalf("nats connect: %v", err)
-	}
-	defer nc.Close()
-
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatalf("jetstream new: %v", err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	_, err = js.CreateStream(ctx, jetstream.StreamConfig{
+	_, err := c.js.CreateStream(ctx, jetstream.StreamConfig{
 		Name:      name,
 		Subjects:  subjects,
 		Retention: retention,
 	})
-	if err != nil {
-		t.Fatalf("create stream %q: %v", name, err)
-	}
+	require.NoError(t, err, "expected create stream")
 }
 
-func publishMessages(t *testing.T, url, subject string, payloads ...[]byte) {
+func publishMessages(t *testing.T, client *Client, subject string, payloads ...[]byte) {
 	t.Helper()
 
-	nc, err := nats.Connect(url)
-	if err != nil {
-		t.Fatalf("nats connect: %v", err)
-	}
-	defer nc.Close()
-
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatalf("jetstream new: %v", err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	for _, p := range payloads {
-		if _, err := js.Publish(ctx, subject, p); err != nil {
+		if _, err := client.js.Publish(ctx, subject, p); err != nil {
 			t.Fatalf("publish to %q: %v", subject, err)
 		}
 	}
