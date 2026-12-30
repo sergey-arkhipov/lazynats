@@ -18,6 +18,7 @@ var errBoom = errors.New("boom")
 type fakeJS struct {
 	jetstream.JetStream
 	stream *fakeStream
+	kv     jetstream.KeyValue
 }
 
 func (f fakeJS) Stream(context.Context, string) (jetstream.Stream, error) { return f.stream, nil }
@@ -114,8 +115,10 @@ func TestFetchLastMessages_Errors(t *testing.T) {
 		stream             *fakeStream
 	}{
 		{"info", "", "info of stream", &fakeStream{infoErr: errBoom}},
-		{"direct get", "", "get msg from seq 1",
-			&fakeStream{info: streamInfo(jetstream.WorkQueuePolicy), getMsg: failing}},
+		{
+			"direct get", "", "get msg from seq 1",
+			&fakeStream{info: streamInfo(jetstream.WorkQueuePolicy), getMsg: failing},
+		},
 		{"create consumer", "a", "create ephemeral consumer", &fakeStream{info: limits, consumerErr: errBoom}},
 		{"fetch", "", "fetch messages", &fakeStream{info: limits, consumer: &fakeConsumer{fetchErr: errBoom}}},
 		{"batch", "", "read batch", &fakeStream{info: limits, consumer: badBatch}},
