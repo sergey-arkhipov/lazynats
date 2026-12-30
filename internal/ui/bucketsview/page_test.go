@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/modal"
 	"lazynats/internal/ui/statusbar"
 	"lazynats/internal/ui/tab"
@@ -18,11 +19,11 @@ import (
 // given buckets, with the list already loaded.
 func newBucketPage(t *testing.T, buckets ...string) Page {
 	t.Helper()
-	url := startJetStreamServer(t)
+
+	client := natsclient.NewNatsClient(t)
 	for _, name := range buckets {
-		prepareKVBucket(t, url, name, "test.key", nil)
+		natsclient.PrepareBucket(t, client, name, "test.key", nil)
 	}
-	client := newTestClient(t, url)
 	t.Cleanup(client.Close)
 
 	p := NewPage(client, theme.Default(), 1)
@@ -323,9 +324,8 @@ func TestPageDeleteKeyDialogUnavailable(t *testing.T) {
 	})
 
 	t.Run("no key selected", func(t *testing.T) {
-		url := startJetStreamServer(t)
-		prepareKVBucket(t, url, "orders", "test.key", nil)
-		client := newTestClient(t, url)
+		client := natsclient.NewNatsClient(t)
+		natsclient.PrepareBucket(t, client, "orders", "test.key", nil)
 		t.Cleanup(client.Close)
 
 		// загружаем только бакеты, команду загрузки ключей не выполняем

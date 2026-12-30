@@ -41,15 +41,10 @@ func startServer(t *testing.T, jetStream bool) string {
 	}
 
 	srv, err := server.NewServer(opts)
-	if err != nil {
-		t.Fatalf("failed to create embedded nats server: %v", err)
-	}
+	require.NoError(t, err, "expected new nats server")
 	srv.Start()
 	t.Cleanup(srv.Shutdown)
-
-	if !srv.ReadyForConnections(5 * time.Second) {
-		t.Fatal("embedded nats server did not become ready in time")
-	}
+	require.True(t, srv.ReadyForConnections(5*time.Second), "expected server ready")
 	return srv.ClientURL()
 }
 
@@ -114,10 +109,6 @@ func publish(t *testing.T, c *Client, subject string) {
 	}
 }
 
-// ---------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------
-
 func createStream(t *testing.T, c *Client, name string, retention jetstream.RetentionPolicy, subjects ...string) {
 	t.Helper()
 
@@ -139,8 +130,50 @@ func publishMessages(t *testing.T, client *Client, subject string, payloads ...[
 	defer cancel()
 
 	for _, p := range payloads {
-		if _, err := client.js.Publish(ctx, subject, p); err != nil {
-			t.Fatalf("publish to %q: %v", subject, err)
-		}
+		_, err := client.js.Publish(ctx, subject, p)
+		require.NoError(t, err, "expected publish message")
+
+	}
+}
+
+// PrepareStream create JetStream and publish msg.
+func PrepareStream(t *testing.T, c *Client, stream, subject string, messages [][]byte) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	_, err := c.js.CreateStream(ctx, jetstream.StreamConfig{
+		Name:     stream,
+		Subjects: []string{subject},
+	})
+	require.NoError(t, err, "expected create stream")
+
+	for _, data := range messages {
+		_, err := c.js.Publish(ctx, subject, data)
+		require.NoError(t, err, "expected publish message")
+
+	}
+}
+
+// PrepareBucket creates a bucket and (optionally) puts a key into it
+// directly via nats.go/jetstream, in order to test natsclient wrappers
+// against pre-existing data.
+func PrepareBucket(t *testing.T, c *Client, bucket, key string, value []byte) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	kv, err := c.js.CreateKeyValue(ctx, jetstream.KeyValueConfig{
+		Bucket:  bucket,
+		History: 5,
+	})
+	require.NoError(t, err, "expected create bucket")
+
+	if key != "" {
+		_, err := kv.Put(ctx, key, value)
+		require.NoError(t, err, "expected put keyValue")
+
 	}
 }

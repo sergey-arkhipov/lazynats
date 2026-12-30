@@ -1,104 +1,21 @@
 package bucketsview
 
 import (
-	"context"
 	"testing"
-	"time"
-
-	"github.com/nats-io/nats-server/v2/server"
-	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 
 	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/theme"
 )
 
 // ---------------------------------------------------------------------
-// Helpers for embedd server
-// ---------------------------------------------------------------------
-
-func startJetStreamServer(t *testing.T) string {
-	t.Helper()
-
-	opts := &server.Options{
-		Host:      "127.0.0.1",
-		Port:      -1, // random free port
-		JetStream: true,
-		StoreDir:  t.TempDir(),
-		NoLog:     true,
-		NoSigs:    true,
-	}
-
-	srv, err := server.NewServer(opts)
-	if err != nil {
-		t.Fatalf("failed to create embedded nats server: %v", err)
-	}
-	srv.Start()
-	t.Cleanup(srv.Shutdown)
-
-	if !srv.ReadyForConnections(5 * time.Second) {
-		t.Fatal("embedded nats server did not become ready in time")
-	}
-	return srv.ClientURL()
-}
-
-// prepareKVBucket creates a bucket and (optionally) puts a key into it
-// directly via nats.go/jetstream, in order to test natsclient wrappers
-// against pre-existing data.
-func prepareKVBucket(t *testing.T, url, bucket, key string, value []byte) {
-	t.Helper()
-
-	nc, err := nats.Connect(url)
-	if err != nil {
-		t.Fatalf("nats connect: %v", err)
-	}
-	defer nc.Close()
-
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatalf("jetstream new: %v", err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	kv, err := js.CreateKeyValue(ctx, jetstream.KeyValueConfig{
-		Bucket:  bucket,
-		History: 5,
-	})
-	if err != nil {
-		t.Fatalf("create kv bucket: %v", err)
-	}
-
-	if key != "" {
-		if _, err := kv.Put(ctx, key, value); err != nil {
-			t.Fatalf("put kv value: %v", err)
-		}
-	}
-}
-
-func newTestClient(t *testing.T, url string) *natsclient.Client {
-	t.Helper()
-
-	opt := natsclient.Options{URL: url}
-
-	client, err := natsclient.Connect(t.Context(), opt)
-	if err != nil {
-		t.Fatalf("natsclient.New(%q): %v", url, err)
-	}
-	return client
-}
-
-// ---------------------------------------------------------------------
 // Integration tests
 // ---------------------------------------------------------------------
 
 func TestLoadBucketsCmd_Integration(t *testing.T) {
-	url := startJetStreamServer(t)
-	prepareKVBucket(t, url, "bucket-a", "", nil)
-	prepareKVBucket(t, url, "bucket-b", "", nil)
+	client := natsclient.NewNatsClient(t)
+	natsclient.PrepareBucket(t, client, "bucket-a", "", nil)
+	natsclient.PrepareBucket(t, client, "bucket-b", "", nil)
 
-	client := newTestClient(t, url)
 	m := New(client, theme.Default())
 
 	msg := m.loadBucketsCmd()()
@@ -124,11 +41,10 @@ func TestLoadBucketsCmd_Integration(t *testing.T) {
 }
 
 func TestLoadKeysCmd_Integration(t *testing.T) {
-	url := startJetStreamServer(t)
-	prepareKVBucket(t, url, "test-bucket", "key-1", []byte("v1"))
-	prepareKVBucket(t, url, "test-bucket", "key-2", []byte("v2"))
+	client := natsclient.NewNatsClient(t)
+	natsclient.PrepareBucket(t, client, "test-bucket", "key-1", []byte("v1"))
+	natsclient.PrepareBucket(t, client, "test-bucket", "key-2", []byte("v2"))
 
-	client := newTestClient(t, url)
 	m := New(client, theme.Default())
 
 	msg := m.loadKeysCmd("test-bucket")()
@@ -157,11 +73,10 @@ func TestLoadKeysCmd_Integration(t *testing.T) {
 }
 
 func TestLoadValueCmd_Integration(t *testing.T) {
-	url := startJetStreamServer(t)
+	client := natsclient.NewNatsClient(t)
 	wantValue := []byte("hello-nats")
-	prepareKVBucket(t, url, "val-bucket", "val-key", wantValue)
+	natsclient.PrepareBucket(t, client, "val-bucket", "val-key", wantValue)
 
-	client := newTestClient(t, url)
 	m := New(client, theme.Default())
 
 	msg := m.loadValueCmd("val-bucket", "val-key")()
@@ -194,10 +109,9 @@ func TestLoadValueCmd_Integration(t *testing.T) {
 }
 
 func TestLoadBucketStatusCmd_Integration(t *testing.T) {
-	url := startJetStreamServer(t)
-	prepareKVBucket(t, url, "status-bucket", "", nil)
+	client := natsclient.NewNatsClient(t)
+	natsclient.PrepareBucket(t, client, "status-bucket", "", nil)
 
-	client := newTestClient(t, url)
 	m := New(client, theme.Default())
 
 	msg := m.loadBucketStatusCmd("status-bucket")()
@@ -225,10 +139,9 @@ func TestLoadBucketStatusCmd_Integration(t *testing.T) {
 // // ---------------------------------------------------------------------
 
 func TestLoadValueCmd_BucketNotFound(t *testing.T) {
-	url := startJetStreamServer(t)
 	// do not create bucket
 
-	client := newTestClient(t, url)
+	client := natsclient.NewNatsClient(t)
 	m := New(client, theme.Default())
 
 	msg := m.loadValueCmd("ghost-bucket", "ghost-key")()
@@ -243,9 +156,7 @@ func TestLoadValueCmd_BucketNotFound(t *testing.T) {
 }
 
 func TestLoadKeysCmd_BucketNotFound(t *testing.T) {
-	url := startJetStreamServer(t)
-
-	client := newTestClient(t, url)
+	client := natsclient.NewNatsClient(t)
 	m := New(client, theme.Default())
 
 	msg := m.loadKeysCmd("ghost-bucket")()
@@ -260,9 +171,7 @@ func TestLoadKeysCmd_BucketNotFound(t *testing.T) {
 }
 
 func TestLoadBucketStatusCmd_BucketNotFound(t *testing.T) {
-	url := startJetStreamServer(t)
-
-	client := newTestClient(t, url)
+	client := natsclient.NewNatsClient(t)
 	m := New(client, theme.Default())
 
 	msg := m.loadBucketStatusCmd("ghost-bucket")()

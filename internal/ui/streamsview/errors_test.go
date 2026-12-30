@@ -104,9 +104,8 @@ func TestKeysGoToFilterInput(t *testing.T) {
 }
 
 func TestConsumersKey(t *testing.T) {
-	url := startJetStreamServer(t)
-	prepareStream(t, url, "orders", "orders.new", nil)
-	client := newTestClient(t, url)
+	client := natsclient.NewNatsClient(t)
+	natsclient.PrepareStream(t, client, "orders", "orders.new", nil)
 	t.Cleanup(client.Close)
 
 	m := New(client, theme.Default())

@@ -4,11 +4,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/nats-io/nats-server/v2/server"
 	"github.com/stretchr/testify/require"
 
 	"lazynats/internal/config"
@@ -18,45 +16,8 @@ import (
 	"lazynats/internal/ui/theme"
 )
 
-// ---------------------------------------------------------------------
-// Embedded NATS helper
-// ---------------------------------------------------------------------
-
-func startJetStreamServer(t *testing.T) string {
-	t.Helper()
-	opts := &server.Options{
-		Host:      "127.0.0.1",
-		Port:      -1,
-		JetStream: true,
-		StoreDir:  t.TempDir(),
-		NoLog:     true,
-		NoSigs:    true,
-	}
-	srv, err := server.NewServer(opts)
-	if err != nil {
-		t.Fatalf("create server: %v", err)
-	}
-	srv.Start()
-	t.Cleanup(srv.Shutdown)
-	if !srv.ReadyForConnections(5 * time.Second) {
-		t.Fatal("server not ready")
-	}
-	return srv.ClientURL()
-}
-
-func newTestClient(t *testing.T, url string) *natsclient.Client {
-	t.Helper()
-	opt := natsclient.Options{URL: url}
-	c, err := natsclient.Connect(t.Context(), opt)
-	if err != nil {
-		t.Fatalf("natsclient.New(%q): %v", url, err)
-	}
-	return c
-}
-
 func newTestModel(t *testing.T) Model {
-	url := startJetStreamServer(t)
-	client := newTestClient(t, url)
+	client := natsclient.NewNatsClient(t)
 	return New(client, theme.Default())
 }
 
