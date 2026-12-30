@@ -34,7 +34,7 @@ func startWatchServer(t *testing.T) string {
 func newWatchFixture(t *testing.T) (*Client, string, context.Context) {
 	t.Helper()
 	url := startWatchServer(t)
-	createRawKVWithConfig(t, url, jetstream.KeyValueConfig{Bucket: "cfg"})
+	createBucketWithConfig(t, url, jetstream.KeyValueConfig{Bucket: "cfg"})
 	ctx, cancel := context.WithTimeout(context.Background(), 4*timeout)
 	t.Cleanup(cancel)
 	return newTestClient(t, url), url, ctx

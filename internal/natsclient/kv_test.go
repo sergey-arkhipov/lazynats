@@ -18,44 +18,32 @@ func seedKV(t *testing.T, url, bucket, key, value string) {
 	t.Helper()
 
 	nc, err := nats.Connect(url)
-	if err != nil {
-		t.Fatalf("seedKV: connect: %v", err)
-	}
+	require.NoError(t, err, "expected connect")
 	defer nc.Close()
 
 	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatalf("seedKV: jetstream.New: %v", err)
-	}
+	require.NoError(t, err, "expected jetstream")
 	kv, err := js.KeyValue(context.Background(), bucket)
-	if err != nil {
-		t.Fatalf("seedKV: open bucket %q: %v", bucket, err)
-	}
-	if _, err := kv.Put(context.Background(), key, []byte(value)); err != nil {
-		t.Fatalf("seedKV: put %q=%q in %q: %v", key, value, bucket, err)
-	}
+	require.NoError(t, err, "expected open bucket")
+	_, err = kv.Put(context.Background(), key, []byte(value))
+	require.NoError(t, err, "expected put key")
 }
 
-// createRawKVWithConfig creates a KV bucket with an explicit config
+// createBucketWithConfig creates a KV bucket with an explicit config
 // using an independent connection, bypassing Client.CreateBucket. Used
 // to set up a bucket whose config deliberately differs from what
 // Client.CreateBucket would create, to exercise the real conflict path.
-func createRawKVWithConfig(t *testing.T, url string, cfg jetstream.KeyValueConfig) {
+func createBucketWithConfig(t *testing.T, url string, cfg jetstream.KeyValueConfig) {
 	t.Helper()
 
 	nc, err := nats.Connect(url)
-	if err != nil {
-		t.Fatalf("createRawKVWithConfig: connect: %v", err)
-	}
+	require.NoError(t, err, "expected connect")
 	defer nc.Close()
 
 	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatalf("createRawKVWithConfig: jetstream.New: %v", err)
-	}
-	if _, err := js.CreateKeyValue(context.Background(), cfg); err != nil {
-		t.Fatalf("createRawKVWithConfig: create %q: %v", cfg.Bucket, err)
-	}
+	require.NoError(t, err, "expected jetstream")
+	_, err = js.CreateKeyValue(context.Background(), cfg)
+	require.NoError(t, err, "expected create bucket")
 }
 
 func newTestClient(t *testing.T, url string) *Client {
@@ -66,9 +54,7 @@ func newTestClient(t *testing.T, url string) *Client {
 
 	opt := Options{URL: url}
 	c, err := Connect(ctx, opt)
-	if err != nil {
-		t.Fatalf("Connect() error = %v", err)
-	}
+	require.NoError(t, err, "expected connect")
 	t.Cleanup(c.Close)
 	return c
 }
@@ -77,234 +63,173 @@ func newTestClient(t *testing.T, url string) *Client {
 // ListBuckets
 // ---------------------------------------------------------------------
 
-func TestListBuckets_EmptyInitially(t *testing.T) {
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
+func TestListBuckets(t *testing.T) {
+	t.Run("empty initially", func(t *testing.T) {
+		url := startJetStreamServer(t)
+		c := newTestClient(t, url)
 
-	got, err := c.ListBuckets(context.Background())
-	if err != nil {
-		t.Fatalf("ListBuckets() error = %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("ListBuckets() = %v, want empty", got)
-	}
-}
+		got, err := c.ListBuckets(t.Context())
+		require.NoError(t, err, "cannot list buckets")
+		assert.Empty(t, got, "expected empty bucket list")
+	})
 
-func TestListBuckets_SortedByName(t *testing.T) {
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := context.Background()
+	t.Run("sorted by name", func(t *testing.T) {
+		url := startJetStreamServer(t)
+		c := newTestClient(t, url)
 
-	// Shared unique prefix so all three bucket names are unique to this
-	// test run, but still compare in a known relative order.
-	base := uniqueBucketName(t, "b")
-	names := []string{base + "-orders", base + "-config", base + "-sessions"}
-	for _, name := range names {
-		if err := c.CreateBucket(ctx, name); err != nil {
-			t.Fatalf("CreateBucket(%q) error = %v", name, err)
+		base := uniqueBucketName(t, "b")
+		for _, name := range []string{base + "-orders", base + "-config", base + "-sessions"} {
+			err := c.CreateBucket(t.Context(), name)
+			require.NoError(t, err, "cannot create bucket %q", name)
 		}
-	}
 
-	got, err := c.ListBuckets(ctx)
-	if err != nil {
-		t.Fatalf("ListBuckets() error = %v", err)
-	}
-	if len(got) != 3 {
-		t.Fatalf("ListBuckets() len = %d, want 3: %v", len(got), got)
-	}
-	// Sorted lexically: "<base>-config" < "<base>-orders" < "<base>-sessions".
-	wantOrder := []string{base + "-config", base + "-orders", base + "-sessions"}
-	for i := range wantOrder {
-		if got[i].Name != wantOrder[i] {
-			t.Errorf("ListBuckets()[%d].Name = %q, want %q (full: %v)", i, got[i].Name, wantOrder[i], got)
+		got, err := c.ListBuckets(t.Context())
+		require.NoError(t, err, "cannot list buckets")
+		require.Len(t, got, 3, "unexpected bucket count")
+
+		wantOrder := []string{base + "-config", base + "-orders", base + "-sessions"}
+		for i, want := range wantOrder {
+			assert.Equal(t, want, got[i].Name, "bucket name at index %d", i)
 		}
-	}
-}
+	})
 
-func TestListBuckets_ValuesAndBytesAreNotPopulated(t *testing.T) {
-	// NOTE: this documents CURRENT behavior, and looks like it might be
-	// an oversight rather than intentional: ListBuckets() only ever
-	// sets BucketSummary.Name from the stream listing — Values and
-	// Bytes stay at their zero value even when the bucket actually has
-	// entries. If the UI is meant to show counts/sizes in the bucket
-	// list (as opposed to only in BucketStatus), this is worth fixing
-	// upstream; flagging here so a future change is deliberate.
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := context.Background()
+	t.Run("fills values and bytes", func(t *testing.T) {
+		url := startJetStreamServer(t)
+		c := newTestClient(t, url)
 
-	bucket := uniqueBucketName(t, "orders")
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("CreateBucket() error = %v", err)
-	}
-	seedKV(t, url, bucket, "a", "1")
-	seedKV(t, url, bucket, "b", "2")
+		bucket := uniqueBucketName(t, "orders")
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot create bucket")
+		seedKV(t, url, bucket, "a", "1")
+		seedKV(t, url, bucket, "b", "2")
 
-	got, err := c.ListBuckets(ctx)
-	if err != nil {
-		t.Fatalf("ListBuckets() error = %v", err)
-	}
-	if len(got) != 1 {
-		t.Fatalf("ListBuckets() len = %d, want 1: %v", len(got), got)
-	}
-	// if got[0].Values != 0 || got[0].Bytes != 0 {
-	// 	t.Errorf("ListBuckets()[0] = %+v, want Values=0 and Bytes=0 (current behavior — see test comment)", got[0])
-	// }
+		got, err := c.ListBuckets(t.Context())
+		require.NoError(t, err, "cannot list buckets")
+		require.Len(t, got, 1, "expected a single bucket")
+
+		assert.Equal(t, bucket, got[0].Name, "bucket name mismatch")
+		assert.Equal(t, 2, got[0].Keys, "unexpected key count")
+		assert.Equal(t, uint64(2), got[0].Values, "unexpected values count")
+		assert.NotZero(t, got[0].Bytes, "expected non-zero bytes")
+	})
 }
 
 // ---------------------------------------------------------------------
-// CreateBucket / DeleteBucket
+// CreateBucket
 // ---------------------------------------------------------------------
 
-func TestCreateBucket_ThenAppearsInList(t *testing.T) {
+func TestCreateBucket(t *testing.T) {
+	t.Parallel()
 	url := startJetStreamServer(t)
 	c := newTestClient(t, url)
-	ctx := context.Background()
 
-	bucket := uniqueBucketName(t, "orders")
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("CreateBucket() error = %v", err)
-	}
+	t.Run("then appears in list", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "orders")
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot create bucket")
 
-	got, err := c.ListBuckets(ctx)
-	if err != nil {
-		t.Fatalf("ListBuckets() error = %v", err)
-	}
-	if len(got) != 1 || got[0].Name != bucket {
-		t.Errorf("ListBuckets() = %v, want a single bucket named %q", got, bucket)
-	}
+		got, err := c.ListBuckets(t.Context())
+		require.NoError(t, err, "cannot list buckets")
+		require.Len(t, got, 1, "expected a single bucket")
+		assert.Equal(t, bucket, got[0].Name, "bucket name mismatch")
+	})
+
+	t.Run("same config is idempotent", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "orders")
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot create bucket")
+		err = c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "second CreateBucket with identical config should be idempotent")
+	})
+
+	t.Run("fail create bucket with overlapping config", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "orders")
+		createBucketWithConfig(t, url, jetstream.KeyValueConfig{Bucket: bucket, History: 5})
+		err := c.CreateBucket(t.Context(), bucket)
+		require.Error(t, err, "expected error creating bucket with conflicting config")
+	})
 }
 
-func TestCreateBucket_SameConfigIsIdempotent(t *testing.T) {
-	// jetstream.CreateKeyValue delegates to stream creation, which is
-	// idempotent when the config is identical: calling CreateBucket
-	// twice with the same name and no other config differences is NOT
-	// an error. This documents that (rather than assuming "duplicate
-	// name" always fails, which it doesn't here).
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := context.Background()
+// ---------------------------------------------------------------------
+// DeleteBucket
+// ---------------------------------------------------------------------
 
-	bucket := uniqueBucketName(t, "orders")
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("first CreateBucket() error = %v", err)
-	}
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Errorf("second CreateBucket() with identical config error = %v, want nil (idempotent)", err)
-	}
-}
-
-func TestCreateBucket_ConflictingExistingConfigFails(t *testing.T) {
-	// Real conflict case: a bucket with this name already exists but
-	// with a DIFFERENT config (History: 5 here vs. CreateBucket's
-	// default of 1) — this is where creation should actually fail.
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := context.Background()
-
-	bucket := uniqueBucketName(t, "orders")
-	createRawKVWithConfig(t, url, jetstream.KeyValueConfig{Bucket: bucket, History: 5})
-
-	if err := c.CreateBucket(ctx, bucket); err == nil {
-		t.Error("expected an error creating a bucket whose name already exists with a conflicting config")
-	}
-}
-
-func TestDeleteBucket_RemovesFromList(t *testing.T) {
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := context.Background()
-
-	bucket := uniqueBucketName(t, "orders")
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("CreateBucket() error = %v", err)
-	}
-	if err := c.DeleteBucket(ctx, bucket); err != nil {
-		t.Fatalf("DeleteBucket() error = %v", err)
-	}
-
-	got, err := c.ListBuckets(ctx)
-	if err != nil {
-		t.Fatalf("ListBuckets() error = %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("ListBuckets() after delete = %v, want empty", got)
-	}
-}
-
-func TestDeleteBucket_NonExistentFails(t *testing.T) {
+func TestDeleteBucket(t *testing.T) {
+	t.Parallel()
 	url := startJetStreamServer(t)
 	c := newTestClient(t, url)
 
-	if err := c.DeleteBucket(context.Background(), uniqueBucketName(t, "does-not-exist")); err == nil {
-		t.Error("expected an error deleting a non-existent bucket")
-	}
+	t.Run("removes from list", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "orders")
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot create bucket")
+
+		err = c.DeleteBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot delete bucket")
+
+		got, err := c.ListBuckets(t.Context())
+		require.NoError(t, err, "cannot list buckets")
+		assert.Empty(t, got, "expected empty bucket list after delete")
+	})
+
+	t.Run("non-existent fails", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "does-not-exist")
+		err := c.DeleteBucket(t.Context(), bucket)
+		require.Error(t, err, "expected error deleting non-existent bucket")
+	})
 }
 
 // ---------------------------------------------------------------------
 // BucketKeys
 // ---------------------------------------------------------------------
 
-func TestBucketKeys_ReturnsSortedKeys(t *testing.T) {
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := context.Background()
-
-	bucket := uniqueBucketName(t, "orders")
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("CreateBucket() error = %v", err)
-	}
-	seedKV(t, url, bucket, "zeta", "1")
-	seedKV(t, url, bucket, "alpha", "2")
-	seedKV(t, url, bucket, "mid", "3")
-
-	got, err := c.BucketKeys(ctx, bucket)
-	if err != nil {
-		t.Fatalf("BucketKeys() error = %v", err)
-	}
-	want := []string{"alpha", "mid", "zeta"}
-	if len(got) != len(want) {
-		t.Fatalf("BucketKeys() = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("BucketKeys()[%d] = %q, want %q", i, got[i], want[i])
-		}
-	}
-}
-
-func TestBucketKeys_EmptyBucketReturnsEmpty(t *testing.T) {
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := context.Background()
-
-	bucket := uniqueBucketName(t, "orders")
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("CreateBucket() error = %v", err)
-	}
-
-	got, err := c.BucketKeys(ctx, bucket)
-	if err != nil {
-		t.Fatalf("BucketKeys() error = %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("BucketKeys() = %v, want empty", got)
-	}
-}
-
-func TestBucketKeys_NonExistentBucketFails(t *testing.T) {
+func TestBucketKeys(t *testing.T) {
+	t.Parallel()
 	url := startJetStreamServer(t)
 	c := newTestClient(t, url)
 
-	if _, err := c.BucketKeys(context.Background(), uniqueBucketName(t, "does-not-exist")); err == nil {
-		t.Error("expected an error listing keys of a non-existent bucket")
-	}
+	t.Run("returns sorted keys", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "orders")
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot create bucket")
+		seedKV(t, url, bucket, "zeta", "1")
+		seedKV(t, url, bucket, "alpha", "2")
+		seedKV(t, url, bucket, "mid", "3")
+
+		got, err := c.BucketKeys(t.Context(), bucket)
+		require.NoError(t, err, "cannot list keys")
+		assert.Equal(t, []string{"alpha", "mid", "zeta"}, got, "keys mismatch")
+	})
+
+	t.Run("empty bucket returns empty", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "orders")
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot create bucket")
+
+		got, err := c.BucketKeys(t.Context(), bucket)
+		require.NoError(t, err, "cannot list keys")
+		assert.Empty(t, got, "expected empty keys")
+	})
+
+	t.Run("non-existent bucket fails", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "does-not-exist")
+		got, err := c.BucketKeys(t.Context(), bucket)
+		require.Error(t, err, "expected error on non-existent bucket")
+		assert.Nil(t, got, "expected nil keys on error")
+	})
 }
 
+// ---------------------------------------------------------------------
+// DeleteKey
+// ---------------------------------------------------------------------
 func TestDeleteKey(t *testing.T) {
+	t.Parallel()
+	url := startJetStreamServer(t)
+	c := newTestClient(t, url)
+
 	tests := []struct {
 		name    string
-		bucket  string // пусто = созданный в тесте
+		bucket  string // пусто — создать бакет и засеять ключ
 		key     string
 		wantErr bool
 	}{
@@ -315,25 +240,20 @@ func TestDeleteKey(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			url := startJetStreamServer(t)
-			c := newTestClient(t, url)
-			ctx := context.Background()
-
-			bucket := uniqueBucketName(t, "orders")
-			require.NoError(t, c.CreateBucket(ctx, bucket))
-			seedKV(t, url, bucket, "zeta", "1")
-
-			if tt.bucket != "" {
-				bucket = tt.bucket
+			bucket := tt.bucket
+			if bucket == "" {
+				bucket = uniqueBucketName(t, "orders")
+				err := c.CreateBucket(t.Context(), bucket)
+				require.NoError(t, err, "cannot create bucket")
+				seedKV(t, url, bucket, "zeta", "1")
 			}
 
-			err := c.DeleteKey(ctx, bucket, tt.key)
-
+			err := c.DeleteKey(t.Context(), bucket, tt.key)
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err, "expected error")
 				return
 			}
-			assert.NoError(t, err)
+			require.NoError(t, err, "cannot delete key")
 		})
 	}
 }
@@ -342,104 +262,88 @@ func TestDeleteKey(t *testing.T) {
 // KeyValue
 // ---------------------------------------------------------------------
 
-func TestKeyValue_ReturnsCurrentValue(t *testing.T) {
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := context.Background()
-
-	bucket := uniqueBucketName(t, "config")
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("CreateBucket() error = %v", err)
-	}
-	seedKV(t, url, bucket, "greeting", "hello")
-
-	entry, err := c.KeyValue(ctx, bucket, "greeting")
-	if err != nil {
-		t.Fatalf("KeyValue() error = %v", err)
-	}
-	if string(entry.Value()) != "hello" {
-		t.Errorf("KeyValue().Value() = %q, want %q", entry.Value(), "hello")
-	}
-	if entry.Key() != "greeting" {
-		t.Errorf("KeyValue().Key() = %q, want %q", entry.Key(), "greeting")
-	}
-}
-
-func TestKeyValue_ReturnsLatestRevisionAfterOverwrite(t *testing.T) {
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := context.Background()
-
-	bucket := uniqueBucketName(t, "config")
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("CreateBucket() error = %v", err)
-	}
-	seedKV(t, url, bucket, "greeting", "hello")
-	seedKV(t, url, bucket, "greeting", "hello v2")
-
-	entry, err := c.KeyValue(ctx, bucket, "greeting")
-	if err != nil {
-		t.Fatalf("KeyValue() error = %v", err)
-	}
-	if string(entry.Value()) != "hello v2" {
-		t.Errorf("KeyValue().Value() = %q, want %q", entry.Value(), "hello v2")
-	}
-}
-
-func TestKeyValue_MissingKeyFails(t *testing.T) {
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := t.Context()
-
-	bucket := uniqueBucketName(t, "config")
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("CreateBucket() error = %v", err)
-	}
-
-	if _, err := c.KeyValue(ctx, bucket, "missing"); err == nil {
-		t.Error("expected an error getting a missing key")
-	}
-}
-
-func TestKeyValue_NonExistentBucketFails(t *testing.T) {
+func TestKeyValue(t *testing.T) {
+	t.Parallel()
 	url := startJetStreamServer(t)
 	c := newTestClient(t, url)
 
-	if _, err := c.KeyValue(context.Background(), uniqueBucketName(t, "does-not-exist"), "key"); err == nil {
-		t.Error("expected an error getting a key from a non-existent bucket")
-	}
+	t.Run("returns current value", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "config")
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot create bucket")
+		seedKV(t, url, bucket, "greeting", "hello")
+
+		entry, err := c.KeyValue(t.Context(), bucket, "greeting")
+		require.NoError(t, err, "cannot get KV entry")
+		assert.Equal(t, "greeting", entry.Key(), "key mismatch")
+		assert.Equal(t, "hello", string(entry.Value()), "value mismatch")
+	})
+
+	t.Run("returns latest revision after overwrite", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "config")
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot create bucket")
+		seedKV(t, url, bucket, "greeting", "hello")
+		seedKV(t, url, bucket, "greeting", "hello v2")
+
+		entry, err := c.KeyValue(t.Context(), bucket, "greeting")
+		require.NoError(t, err, "cannot get KV entry")
+		assert.Equal(t, "hello v2", string(entry.Value()), "value mismatch")
+	})
+
+	t.Run("missing key fails", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "config")
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot create bucket")
+
+		entry, err := c.KeyValue(t.Context(), bucket, "missing")
+		require.Error(t, err, "expected error on missing key")
+		assert.Nil(t, entry, "expected nil entry on error")
+	})
+
+	t.Run("non-existent bucket fails", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "does-not-exist")
+		entry, err := c.KeyValue(t.Context(), bucket, "key")
+		require.Error(t, err, "expected error on non-existent bucket")
+		assert.Nil(t, entry, "expected nil entry on error")
+	})
 }
+
+// ---------------------------------------------------------------------
+// CreateKeyValue
+// ---------------------------------------------------------------------
 
 func TestCreateKeyValue(t *testing.T) {
-	t.Run("success create keyValue", func(t *testing.T) {
-		url := startJetStreamServer(t)
-		c := newTestClient(t, url)
-		ctx := t.Context()
+	t.Parallel()
+	url := startJetStreamServer(t)
+	c := newTestClient(t, url)
 
+	t.Run("success create Bucket", func(t *testing.T) {
 		bucket := uniqueBucketName(t, "config")
-		if err := c.CreateBucket(ctx, bucket); err != nil {
-			t.Fatalf("CreateBucket() error = %v", err)
-		}
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot open bucket")
 
-		err := c.CreateKeyValue(ctx, bucket, "new.key", "test Value")
-		require.NoError(t, err)
-		keyEntry, err := c.KeyValue(ctx, bucket, "new.key")
-		require.NoError(t, err)
-		assert.Equal(t, "new.key", keyEntry.Key(), "Key not created")
-		assert.Equal(t, "test Value", string(keyEntry.Value()), "Key not created")
+		err = c.CreateKeyValue(t.Context(), bucket, "new.key", "test Value")
+		require.NoError(t, err, "cannot create keyvalue")
+
+		keyEntry, err := c.KeyValue(t.Context(), bucket, "new.key")
+		require.NoError(t, err, "cannot get KV entry")
+		assert.Equal(t, "new.key", keyEntry.Key(), "key mismatch")
+		assert.Equal(t, "test Value", string(keyEntry.Value()), "value mismatch")
 	})
-	t.Run("fail create keyValue", func(t *testing.T) {
-		url := startJetStreamServer(t)
-		c := newTestClient(t, url)
-		ctx := t.Context()
 
+	t.Run("fail create KeyValue", func(t *testing.T) {
 		bucket := uniqueBucketName(t, "config")
-		if err := c.CreateBucket(ctx, bucket); err != nil {
-			t.Fatalf("CreateBucket() error = %v", err)
-		}
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot open bucket")
 
-		err := c.CreateKeyValue(ctx, bucket, "wrong key", "test Value")
-		require.Error(t, err)
+		err = c.CreateKeyValue(t.Context(), bucket, "wrong key", "test Value")
+		require.Error(t, err, "expected error on wrong key")
+	})
+
+	t.Run("fail open Bucket", func(t *testing.T) {
+		err := c.CreateKeyValue(t.Context(), "non-existent bucket", "some key", "test Value")
+		require.Error(t, err, "cannot open bucket")
 	})
 }
 
@@ -447,35 +351,27 @@ func TestCreateKeyValue(t *testing.T) {
 // BucketStatus
 // ---------------------------------------------------------------------
 
-func TestBucketStatus_ReflectsBucketState(t *testing.T) {
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
-	ctx := context.Background()
-
-	bucket := uniqueBucketName(t, "orders")
-	if err := c.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("CreateBucket() error = %v", err)
-	}
-	seedKV(t, url, bucket, "a", "1")
-	seedKV(t, url, bucket, "b", "22")
-
-	status, err := c.BucketStatus(ctx, bucket)
-	if err != nil {
-		t.Fatalf("BucketStatus() error = %v", err)
-	}
-	if status.Bucket() != bucket {
-		t.Errorf("status.Bucket() = %q, want %q", status.Bucket(), bucket)
-	}
-	if status.Values() != 2 {
-		t.Errorf("status.Values() = %d, want 2", status.Values())
-	}
-}
-
-func TestBucketStatus_NonExistentBucketFails(t *testing.T) {
+func TestBucketStatus(t *testing.T) {
+	t.Parallel()
 	url := startJetStreamServer(t)
 	c := newTestClient(t, url)
 
-	if _, err := c.BucketStatus(context.Background(), uniqueBucketName(t, "does-not-exist")); err == nil {
-		t.Error("expected an error getting status of a non-existent bucket")
-	}
+	t.Run("success status", func(t *testing.T) {
+		bucket := uniqueBucketName(t, "orders")
+		err := c.CreateBucket(t.Context(), bucket)
+		require.NoError(t, err, "cannot create bucket")
+		seedKV(t, url, bucket, "a", "1")
+		seedKV(t, url, bucket, "b", "22")
+
+		status, err := c.BucketStatus(t.Context(), bucket)
+		require.NoError(t, err, "cannot get KV status")
+		assert.Equal(t, bucket, status.Bucket(), "bucket name mismatch")
+		assert.Equal(t, 2, int(status.Values()), "unexpected number of KV values")
+	})
+	t.Run("fail get status on non-existent KV", func(t *testing.T) {
+		bucket := "non-existent KV"
+		status, err := c.BucketStatus(t.Context(), bucket)
+		require.Error(t, err, "expected error on non-existent KV")
+		assert.Nil(t, status, "expected nil status on error")
+	})
 }
