@@ -6,38 +6,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
 const timeout = 5 * time.Second
 
-// startWatchServer поднимает встроенный NATS с JetStream и возвращает его URL.
-func startWatchServer(t *testing.T) string {
-	t.Helper()
-	srv, err := server.NewServer(&server.Options{
-		Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(),
-		NoLog: true, NoSigs: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	go srv.Start()
-	t.Cleanup(func() { srv.Shutdown(); srv.WaitForShutdown() })
-	if !srv.ReadyForConnections(timeout) {
-		t.Fatal("сервер не запустился")
-	}
-	return srv.ClientURL()
-}
-
 // newWatchFixture: сервер, пустой бакет "cfg" и клиент.
-func newWatchFixture(t *testing.T) (*Client, string, context.Context) {
+func newWatchFixture(t *testing.T) (*Client, context.Context) {
 	t.Helper()
-	url := startWatchServer(t)
-	createBucketWithConfig(t, url, jetstream.KeyValueConfig{Bucket: "cfg"})
-	ctx, cancel := context.WithTimeout(context.Background(), 4*timeout)
+	c := NewNatsClient(t)
+	createBucketWithConfig(t, c, jetstream.KeyValueConfig{Bucket: "cfg"})
+	ctx, cancel := context.WithTimeout(t.Context(), 4*timeout)
 	t.Cleanup(cancel)
-	return newTestClient(t, url), url, ctx
+	return c, ctx
 }
 
 func recv(t *testing.T, ch <-chan jetstream.KeyValueEntry) jetstream.KeyValueEntry {
@@ -82,10 +63,10 @@ func check(t *testing.T, e jetstream.KeyValueEntry, key, value string, op jetstr
 }
 
 func TestWatchBucket_SnapshotThenUpdates(t *testing.T) {
-	c, url, ctx := newWatchFixture(t)
-	seedKV(t, url, "cfg", "a", "old")
-	seedKV(t, url, "cfg", "a", "1")
-	seedKV(t, url, "cfg", "b", "2")
+	c, ctx := newWatchFixture(t)
+	seedKV(t, c, "cfg", "a", "old")
+	seedKV(t, c, "cfg", "a", "1")
+	seedKV(t, c, "cfg", "b", "2")
 
 	ch, err := c.WatchBucket(ctx, "cfg")
 	if err != nil {
@@ -98,7 +79,7 @@ func TestWatchBucket_SnapshotThenUpdates(t *testing.T) {
 		t.Fatalf("ожидался nil после снимка, получен ключ %q", e.Key())
 	}
 
-	seedKV(t, url, "cfg", "c", "3")
+	seedKV(t, c, "cfg", "c", "3")
 	check(t, recv(t, ch), "c", "3", jetstream.KeyValuePut)
 
 	kv, err := c.js.KeyValue(ctx, "cfg")
@@ -112,7 +93,7 @@ func TestWatchBucket_SnapshotThenUpdates(t *testing.T) {
 }
 
 func TestWatchBucket_EmptyBucket(t *testing.T) {
-	c, _, ctx := newWatchFixture(t)
+	c, ctx := newWatchFixture(t)
 	ch, err := c.WatchBucket(ctx, "cfg")
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +104,7 @@ func TestWatchBucket_EmptyBucket(t *testing.T) {
 }
 
 func TestWatchBucket_BucketNotFound(t *testing.T) {
-	c, _, ctx := newWatchFixture(t)
+	c, ctx := newWatchFixture(t)
 	ch, err := c.WatchBucket(ctx, "missing")
 	if !errors.Is(err, jetstream.ErrBucketNotFound) {
 		t.Fatalf("err = %v, ожидалась ErrBucketNotFound", err)

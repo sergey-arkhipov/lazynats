@@ -66,9 +66,7 @@ func TestListBuckets(t *testing.T) {
 
 func TestCreateBucket(t *testing.T) {
 	t.Parallel()
-	url := startJetStreamServer(t)
-	c, err := Connect(t.Context(), Options{URL: url})
-	require.NoError(t, err, "expected connect")
+	c := NewNatsClient(t)
 
 	t.Run("then appears in list", func(t *testing.T) {
 		bucket := uniqueBucketName(t, "orders")
@@ -91,7 +89,7 @@ func TestCreateBucket(t *testing.T) {
 
 	t.Run("fail create bucket with overlapping config", func(t *testing.T) {
 		bucket := uniqueBucketName(t, "orders")
-		createBucketWithConfig(t, url, jetstream.KeyValueConfig{Bucket: bucket, History: 5})
+		createBucketWithConfig(t, c, jetstream.KeyValueConfig{Bucket: bucket, History: 5})
 		err := c.CreateBucket(t.Context(), bucket)
 		require.Error(t, err, "expected error creating bucket with conflicting config")
 	})

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/nats-io/nats-server/v2/server"
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 )
@@ -67,16 +66,10 @@ func NewNatsClient(t *testing.T) *Client {
 // seedKV puts a value into an existing KV bucket using an independent
 // connection, so tests aren't relying on any Client method beyond the
 // one actually under test.
-func seedKV(t *testing.T, url, bucket, key, value string) {
+func seedKV(t *testing.T, c *Client, bucket, key, value string) {
 	t.Helper()
 
-	nc, err := nats.Connect(url)
-	require.NoError(t, err, "expected connect")
-	defer nc.Close()
-
-	js, err := jetstream.New(nc)
-	require.NoError(t, err, "expected jetstream")
-	kv, err := js.KeyValue(context.Background(), bucket)
+	kv, err := c.js.KeyValue(t.Context(), bucket)
 	require.NoError(t, err, "expected open bucket")
 	_, err = kv.Put(context.Background(), key, []byte(value))
 	require.NoError(t, err, "expected put key")
@@ -95,30 +88,11 @@ func seedKeyValue(t *testing.T, c *Client, bucket, key, value string) {
 // using an independent connection, bypassing Client.CreateBucket. Used
 // to set up a bucket whose config deliberately differs from what
 // Client.CreateBucket would create, to exercise the real conflict path.
-func createBucketWithConfig(t *testing.T, url string, cfg jetstream.KeyValueConfig) {
+func createBucketWithConfig(t *testing.T, c *Client, cfg jetstream.KeyValueConfig) {
 	t.Helper()
 
-	nc, err := nats.Connect(url)
-	require.NoError(t, err, "expected connect")
-	defer nc.Close()
-
-	js, err := jetstream.New(nc)
-	require.NoError(t, err, "expected jetstream")
-	_, err = js.CreateKeyValue(context.Background(), cfg)
+	_, err := c.js.CreateKeyValue(context.Background(), cfg)
 	require.NoError(t, err, "expected create bucket")
-}
-
-func newTestClient(t *testing.T, url string) *Client {
-	t.Helper()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	opt := Options{URL: url}
-	c, err := Connect(ctx, opt)
-	require.NoError(t, err, "expected connect")
-	t.Cleanup(c.Close)
-	return c
 }
 
 // uniqueBucketName returns a KV bucket name that's unique to this test
