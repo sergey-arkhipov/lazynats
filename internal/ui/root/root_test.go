@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/nats-io/nats-server/v2/server"
+	"github.com/stretchr/testify/require"
 
 	"lazynats/internal/config"
 	"lazynats/internal/natsclient"
@@ -111,9 +112,10 @@ func TestQuitAndEsc(t *testing.T) {
 }
 
 func TestDeleteBucketThroughConfirm(t *testing.T) {
-	url := startJetStreamServer(t)
-	prepareKVBucket(t, url, "del-me")
-	client := newTestClient(t, url)
+	client := natsclient.NewNatsClient(t)
+	err := client.CreateBucket(t.Context(), "del-me")
+	require.NoError(t, err, "expected create bucket")
+
 	m := New(client, theme.Default())
 	m, _ = send(t, m, m.pages[1].Init()())
 	m, _ = press(t, m, "tab")

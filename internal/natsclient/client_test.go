@@ -9,7 +9,7 @@ import (
 )
 
 func TestListStreams(t *testing.T) {
-	c := setupTestClient(t)
+	c := NewNatsClient(t)
 	ctx := t.Context()
 
 	// empty stream
@@ -53,7 +53,7 @@ func TestListStreams(t *testing.T) {
 }
 
 func TestStreamLifecycle(t *testing.T) {
-	c := setupTestClient(t)
+	c := NewNatsClient(t)
 	ctx := context.Background()
 
 	if err := c.CreateStream(ctx, "events", []string{"events.>"}); err != nil {
@@ -78,7 +78,7 @@ func TestStreamLifecycle(t *testing.T) {
 }
 
 func TestConsumerList(t *testing.T) {
-	c := setupTestClient(t)
+	c := NewNatsClient(t)
 	ctx := context.Background()
 
 	if err := c.CreateStream(ctx, "jobs", []string{"jobs.>"}); err != nil {

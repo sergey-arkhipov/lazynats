@@ -1,63 +1,12 @@
 package natsclient
 
 import (
-	"context"
 	"testing"
-	"time"
 
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// seedKV puts a value into an existing KV bucket using an independent
-// connection, so tests aren't relying on any Client method beyond the
-// one actually under test.
-func seedKV(t *testing.T, url, bucket, key, value string) {
-	t.Helper()
-
-	nc, err := nats.Connect(url)
-	require.NoError(t, err, "expected connect")
-	defer nc.Close()
-
-	js, err := jetstream.New(nc)
-	require.NoError(t, err, "expected jetstream")
-	kv, err := js.KeyValue(context.Background(), bucket)
-	require.NoError(t, err, "expected open bucket")
-	_, err = kv.Put(context.Background(), key, []byte(value))
-	require.NoError(t, err, "expected put key")
-}
-
-// createBucketWithConfig creates a KV bucket with an explicit config
-// using an independent connection, bypassing Client.CreateBucket. Used
-// to set up a bucket whose config deliberately differs from what
-// Client.CreateBucket would create, to exercise the real conflict path.
-func createBucketWithConfig(t *testing.T, url string, cfg jetstream.KeyValueConfig) {
-	t.Helper()
-
-	nc, err := nats.Connect(url)
-	require.NoError(t, err, "expected connect")
-	defer nc.Close()
-
-	js, err := jetstream.New(nc)
-	require.NoError(t, err, "expected jetstream")
-	_, err = js.CreateKeyValue(context.Background(), cfg)
-	require.NoError(t, err, "expected create bucket")
-}
-
-func newTestClient(t *testing.T, url string) *Client {
-	t.Helper()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	opt := Options{URL: url}
-	c, err := Connect(ctx, opt)
-	require.NoError(t, err, "expected connect")
-	t.Cleanup(c.Close)
-	return c
-}
 
 // ---------------------------------------------------------------------
 // ListBuckets
@@ -65,8 +14,7 @@ func newTestClient(t *testing.T, url string) *Client {
 
 func TestListBuckets(t *testing.T) {
 	t.Run("empty initially", func(t *testing.T) {
-		url := startJetStreamServer(t)
-		c := newTestClient(t, url)
+		c := NewNatsClient(t)
 
 		got, err := c.ListBuckets(t.Context())
 		require.NoError(t, err, "cannot list buckets")
@@ -74,8 +22,7 @@ func TestListBuckets(t *testing.T) {
 	})
 
 	t.Run("sorted by name", func(t *testing.T) {
-		url := startJetStreamServer(t)
-		c := newTestClient(t, url)
+		c := NewNatsClient(t)
 
 		base := uniqueBucketName(t, "b")
 		for _, name := range []string{base + "-orders", base + "-config", base + "-sessions"} {
@@ -94,14 +41,13 @@ func TestListBuckets(t *testing.T) {
 	})
 
 	t.Run("fills values and bytes", func(t *testing.T) {
-		url := startJetStreamServer(t)
-		c := newTestClient(t, url)
+		c := NewNatsClient(t)
 
 		bucket := uniqueBucketName(t, "orders")
 		err := c.CreateBucket(t.Context(), bucket)
 		require.NoError(t, err, "cannot create bucket")
-		seedKV(t, url, bucket, "a", "1")
-		seedKV(t, url, bucket, "b", "2")
+		seedKeyValue(t, c, bucket, "a", "1")
+		seedKeyValue(t, c, bucket, "b", "2")
 
 		got, err := c.ListBuckets(t.Context())
 		require.NoError(t, err, "cannot list buckets")
@@ -121,7 +67,8 @@ func TestListBuckets(t *testing.T) {
 func TestCreateBucket(t *testing.T) {
 	t.Parallel()
 	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
+	c, err := Connect(t.Context(), Options{URL: url})
+	require.NoError(t, err, "expected connect")
 
 	t.Run("then appears in list", func(t *testing.T) {
 		bucket := uniqueBucketName(t, "orders")
@@ -156,8 +103,7 @@ func TestCreateBucket(t *testing.T) {
 
 func TestDeleteBucket(t *testing.T) {
 	t.Parallel()
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
+	c := NewNatsClient(t)
 
 	t.Run("removes from list", func(t *testing.T) {
 		bucket := uniqueBucketName(t, "orders")
@@ -185,16 +131,15 @@ func TestDeleteBucket(t *testing.T) {
 
 func TestBucketKeys(t *testing.T) {
 	t.Parallel()
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
+	c := NewNatsClient(t)
 
 	t.Run("returns sorted keys", func(t *testing.T) {
 		bucket := uniqueBucketName(t, "orders")
 		err := c.CreateBucket(t.Context(), bucket)
 		require.NoError(t, err, "cannot create bucket")
-		seedKV(t, url, bucket, "zeta", "1")
-		seedKV(t, url, bucket, "alpha", "2")
-		seedKV(t, url, bucket, "mid", "3")
+		seedKeyValue(t, c, bucket, "zeta", "1")
+		seedKeyValue(t, c, bucket, "alpha", "2")
+		seedKeyValue(t, c, bucket, "mid", "3")
 
 		got, err := c.BucketKeys(t.Context(), bucket)
 		require.NoError(t, err, "cannot list keys")
@@ -224,8 +169,7 @@ func TestBucketKeys(t *testing.T) {
 // ---------------------------------------------------------------------
 func TestDeleteKey(t *testing.T) {
 	t.Parallel()
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
+	c := NewNatsClient(t)
 
 	tests := []struct {
 		name    string
@@ -245,7 +189,7 @@ func TestDeleteKey(t *testing.T) {
 				bucket = uniqueBucketName(t, "orders")
 				err := c.CreateBucket(t.Context(), bucket)
 				require.NoError(t, err, "cannot create bucket")
-				seedKV(t, url, bucket, "zeta", "1")
+				seedKeyValue(t, c, bucket, "zeta", "1")
 			}
 
 			err := c.DeleteKey(t.Context(), bucket, tt.key)
@@ -264,14 +208,13 @@ func TestDeleteKey(t *testing.T) {
 
 func TestKeyValue(t *testing.T) {
 	t.Parallel()
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
+	c := NewNatsClient(t)
 
 	t.Run("returns current value", func(t *testing.T) {
 		bucket := uniqueBucketName(t, "config")
 		err := c.CreateBucket(t.Context(), bucket)
 		require.NoError(t, err, "cannot create bucket")
-		seedKV(t, url, bucket, "greeting", "hello")
+		seedKeyValue(t, c, bucket, "greeting", "hello")
 
 		entry, err := c.KeyValue(t.Context(), bucket, "greeting")
 		require.NoError(t, err, "cannot get KV entry")
@@ -283,8 +226,8 @@ func TestKeyValue(t *testing.T) {
 		bucket := uniqueBucketName(t, "config")
 		err := c.CreateBucket(t.Context(), bucket)
 		require.NoError(t, err, "cannot create bucket")
-		seedKV(t, url, bucket, "greeting", "hello")
-		seedKV(t, url, bucket, "greeting", "hello v2")
+		seedKeyValue(t, c, bucket, "greeting", "hello")
+		seedKeyValue(t, c, bucket, "greeting", "hello v2")
 
 		entry, err := c.KeyValue(t.Context(), bucket, "greeting")
 		require.NoError(t, err, "cannot get KV entry")
@@ -315,8 +258,7 @@ func TestKeyValue(t *testing.T) {
 
 func TestCreateKeyValue(t *testing.T) {
 	t.Parallel()
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
+	c := NewNatsClient(t)
 
 	t.Run("success create Bucket", func(t *testing.T) {
 		bucket := uniqueBucketName(t, "config")
@@ -353,15 +295,14 @@ func TestCreateKeyValue(t *testing.T) {
 
 func TestBucketStatus(t *testing.T) {
 	t.Parallel()
-	url := startJetStreamServer(t)
-	c := newTestClient(t, url)
+	c := NewNatsClient(t)
 
 	t.Run("success status", func(t *testing.T) {
 		bucket := uniqueBucketName(t, "orders")
 		err := c.CreateBucket(t.Context(), bucket)
 		require.NoError(t, err, "cannot create bucket")
-		seedKV(t, url, bucket, "a", "1")
-		seedKV(t, url, bucket, "b", "22")
+		seedKeyValue(t, c, bucket, "a", "1")
+		seedKeyValue(t, c, bucket, "b", "22")
 
 		status, err := c.BucketStatus(t.Context(), bucket)
 		require.NoError(t, err, "cannot get KV status")

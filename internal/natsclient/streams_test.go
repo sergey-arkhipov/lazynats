@@ -22,7 +22,7 @@ func TestCreateStream(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := setupTestClient(t)
+			c := NewNatsClient(t)
 			// стрима может и не быть, поэтому ошибку игнорируем
 			t.Cleanup(func() { _ = c.DeleteStream(context.Background(), name) })
 
@@ -51,7 +51,7 @@ func TestDeleteStream(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := setupTestClient(t)
+			c := NewNatsClient(t)
 			ctx := t.Context()
 
 			if tt.exists {

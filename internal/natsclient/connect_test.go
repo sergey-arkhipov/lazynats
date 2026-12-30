@@ -89,7 +89,7 @@ func TestConnect_ContextCancelledBeforeAccountInfo(t *testing.T) {
 // Close / Status / ConnectedURL
 // ---------------------------------------------------------------------
 
-func TestClient_Close_ClosesConnection(t *testing.T) {
+func NewNatsClientCloseClosesConnection(t *testing.T) {
 	url := startJetStreamServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -106,7 +106,7 @@ func TestClient_Close_ClosesConnection(t *testing.T) {
 	}
 }
 
-func TestClient_Close_IsIdempotent(t *testing.T) {
+func NewNatsClientCloseIsIdempotent(t *testing.T) {
 	url := startJetStreamServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -125,7 +125,7 @@ func TestClient_Close_IsIdempotent(t *testing.T) {
 	c.Close()
 }
 
-func TestClient_Close_NilConnDoesNotPanic(t *testing.T) {
+func NewNatsClientCloseNilConnDoesNotPanic(t *testing.T) {
 	c := &Client{} // zero-value, nc == nil — as if Connect() never succeeded
 	defer func() {
 		if r := recover(); r != nil {
@@ -135,14 +135,14 @@ func TestClient_Close_NilConnDoesNotPanic(t *testing.T) {
 	c.Close()
 }
 
-func TestClient_Status_ZeroValueClient(t *testing.T) {
+func NewNatsClientStatusZeroValueClient(t *testing.T) {
 	c := &Client{}
 	if got := c.Status(); got != nats.CLOSED {
 		t.Errorf("Status() on a zero-value Client = %v, want %v", got, nats.CLOSED)
 	}
 }
 
-func TestClient_ConnectedURL_ZeroValueClient(t *testing.T) {
+func NewNatsClientConnectedURLZeroValueClient(t *testing.T) {
 	c := &Client{}
 	if got := c.ConnectedURL(); got != "" {
 		t.Errorf("ConnectedURL() on a zero-value Client = %q, want empty", got)

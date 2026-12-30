@@ -1,48 +1,24 @@
 package root
 
 import (
-	"context"
 	"strings"
 	"testing"
-	"time"
 
+	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/theme"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/require"
 )
-
-func prepareKVBucket(t *testing.T, url, bucket string) {
-	t.Helper()
-	nc, err := nats.Connect(url)
-	if err != nil {
-		t.Fatalf("nats connect: %v", err)
-	}
-	defer nc.Close()
-
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatalf("jetstream new: %v", err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	_, err = js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: bucket})
-	if err != nil {
-		t.Fatalf("create bucket: %v", err)
-	}
-}
 
 // TestBackgroundTabLoadsData reproduces the bug: buckets load in the background
 // while the Streams tab is active. After switching, the data is visible without a refresh.
 func TestBackgroundTabLoadsData(t *testing.T) {
-	url := startJetStreamServer(t)
-	prepareKVBucket(t, url, "test-bucket")
+	client := natsclient.NewNatsClient(t)
+	err := client.CreateBucket(t.Context(), "test-bucket")
+	require.NoError(t, err, "expected create bucket")
 
-	client := newTestClient(t, url)
 	m := New(client, theme.Default())
-
 	newM, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m = newM.(Model)
 
@@ -66,10 +42,9 @@ func TestBackgroundTabLoadsData(t *testing.T) {
 }
 
 func TestRefreshLoadsCurrentTab(t *testing.T) {
-	url := startJetStreamServer(t)
-	prepareKVBucket(t, url, "refresh-bucket")
-
-	client := newTestClient(t, url)
+	client := natsclient.NewNatsClient(t)
+	err := client.CreateBucket(t.Context(), "refresh-bucket")
+	require.NoError(t, err, "expected create bucket")
 	m := New(client, theme.Default())
 	newM, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m = newM.(Model)
@@ -93,11 +68,12 @@ func TestRefreshLoadsCurrentTab(t *testing.T) {
 }
 
 func TestRefreshClearsActiveFilterAndReloadsItems(t *testing.T) {
-	url := startJetStreamServer(t)
-	prepareKVBucket(t, url, "refresh-bucket")
-	prepareKVBucket(t, url, "other-bucket")
+	client := natsclient.NewNatsClient(t)
+	err := client.CreateBucket(t.Context(), "refresh-bucket")
+	require.NoError(t, err, "expected create bucket")
+	err = client.CreateBucket(t.Context(), "other-bucket")
+	require.NoError(t, err, "expected create bucket")
 
-	client := newTestClient(t, url)
 	m := New(client, theme.Default())
 	newM, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m = newM.(Model)

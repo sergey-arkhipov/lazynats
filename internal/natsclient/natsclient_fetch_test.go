@@ -13,61 +13,6 @@ import (
 )
 
 // ---------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------
-
-func createStream(t *testing.T, url, name string, retention jetstream.RetentionPolicy, subjects ...string) {
-	t.Helper()
-
-	nc, err := nats.Connect(url)
-	if err != nil {
-		t.Fatalf("nats connect: %v", err)
-	}
-	defer nc.Close()
-
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatalf("jetstream new: %v", err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	_, err = js.CreateStream(ctx, jetstream.StreamConfig{
-		Name:      name,
-		Subjects:  subjects,
-		Retention: retention,
-	})
-	if err != nil {
-		t.Fatalf("create stream %q: %v", name, err)
-	}
-}
-
-func publishMessages(t *testing.T, url, subject string, payloads ...[]byte) {
-	t.Helper()
-
-	nc, err := nats.Connect(url)
-	if err != nil {
-		t.Fatalf("nats connect: %v", err)
-	}
-	defer nc.Close()
-
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatalf("jetstream new: %v", err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	for _, p := range payloads {
-		if _, err := js.Publish(ctx, subject, p); err != nil {
-			t.Fatalf("publish to %q: %v", subject, err)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------
 
@@ -128,8 +73,8 @@ func TestFetchLastMessages_DefaultLimit(t *testing.T) {
 	createStream(t, url, "events", jetstream.LimitsPolicy, "events.>")
 
 	var payloads [][]byte
-	for i := 0; i < 60; i++ {
-		payloads = append(payloads, []byte(fmt.Sprintf("%d", i)))
+	for i := range 60 {
+		payloads = append(payloads, fmt.Appendf(nil, "%d", i))
 	}
 	publishMessages(t, url, "events.all", payloads...)
 
