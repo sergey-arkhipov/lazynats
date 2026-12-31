@@ -92,14 +92,6 @@ func uniqueBucketName(t *testing.T, prefix string) string {
 	return fmt.Sprintf("%s-%s-%d", prefix, safeName, time.Now().UnixNano())
 }
 
-// publish helper
-func publish(t *testing.T, c *Client, subject string) {
-	t.Helper()
-	if err := c.nc.Publish(subject, []byte("test")); err != nil {
-		t.Fatalf("publish to %q: %v", subject, err)
-	}
-}
-
 func createStream(t *testing.T, c *Client, name string, retention jetstream.RetentionPolicy, subjects ...string) {
 	t.Helper()
 

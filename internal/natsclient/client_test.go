@@ -20,8 +20,8 @@ func TestListStreams(t *testing.T) {
 	if err := c.CreateStream(ctx, "orders", []string{"ORDERS.*"}); err != nil {
 		t.Fatalf("create orders: %v", err)
 	}
-	publish(t, c, "ORDERS.created")
-	publish(t, c, "ORDERS.paid")
+	publishMessages(t, c, "ORDERS.created", nil)
+	publishMessages(t, c, "ORDERS.paid", nil)
 
 	// fake KV bucket
 	if err := c.CreateStream(ctx, "KV_bucket", []string{"$KV.bucket.>"}); err != nil {
