@@ -16,8 +16,6 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nats-io/nats-server/v2/server"
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -167,12 +165,12 @@ func TestRenderWatch_Resize(t *testing.T) {
 
 func TestWatchView(t *testing.T) {
 	m := newWatchModel(80, 5)
-	m.watchBucket = "cfg"
+	m.watchBucket = "test-bucket"
 	m.watchNotice = "copied"
 	m.addWatchLine("— live —")
 
 	got := ansi.Strip(m.watchView())
-	for _, want := range []string{"Watch: cfg", "y — copy", "copied", "— live —"} {
+	for _, want := range []string{"Watch: test-bucket", "y — copy", "copied", "— live —"} {
 		assert.Contains(t, got, want, "missing %q in watch view", want)
 	}
 }
@@ -223,7 +221,7 @@ func key(s string) tea.KeyMsg {
 func newSelectedModel(client *natsclient.Client) Model {
 	m := New(client, theme.Theme{})
 	var it bucketItem
-	it.summary.Name = "cfg"
+	it.summary.Name = "test-bucket"
 	m.buckets.SetItems([]list.Item{it})
 	m.watchVP.Width, m.watchVP.Height = 80, 20
 	return m
@@ -246,87 +244,50 @@ func run(t *testing.T, cmd tea.Cmd) tea.Msg {
 	}
 }
 
-func startViewServer(t *testing.T) string {
-	t.Helper()
-	srv, err := server.NewServer(&server.Options{
-		Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(),
-		NoLog: true, NoSigs: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	go srv.Start()
-	t.Cleanup(func() { srv.Shutdown(); srv.WaitForShutdown() })
-	if !srv.ReadyForConnections(5 * time.Second) {
-		t.Fatal("сервер не запустился")
-	}
-	return srv.ClientURL()
-}
-
 func TestWatch_EndToEnd(t *testing.T) {
-	url := startViewServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	nc, err := nats.Connect(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(nc.Close)
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	kv, err := js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: "cfg"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := natsclient.NewNatsClient(t)
+
+	require.NoError(t, client.CreateBucket(ctx, "test-bucket"), "cannot create bucket")
 	put := func(k string) {
-		if _, err := kv.PutString(ctx, k, "1"); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, client.CreateKeyValue(ctx, "test-bucket", k, "1"), "cannot put %q", k)
 	}
 	put("old")
 
-	client, err := natsclient.Connect(ctx, natsclient.Options{URL: url})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(client.Close)
-
 	m, cmd := newSelectedModel(client).Update(key("w"))
 	t.Cleanup(m.StopWatch)
-	if m.mode != modeWatch || m.watchBucket != "cfg" {
-		t.Fatalf("mode = %v, bucket = %q", m.mode, m.watchBucket)
-	}
+	require.Equal(t, modeWatch, m.mode, "mode mismatch")
+	require.Equal(t, "test-bucket", m.watchBucket, "bucket mismatch")
+
 	step := func() {
 		t.Helper()
 		m, cmd = m.Update(run(t, cmd))
 	}
 
 	step() // watchStartedMsg
-	step() // снимок: old
-	step() // конец снимка
+	step() // snapshot: old
+	step() // snapshot end
 	put("new")
 	step()
 
 	got := ansi.Strip(strings.Join(m.watchLines, "\n"))
 	old, live, fresh := strings.Index(got, "old"), strings.Index(got, "— live —"), strings.Index(got, "new")
-	if old < 0 || live < old || fresh < live {
-		t.Errorf("неверный порядок строк:\n%s", got)
-	}
+	require.GreaterOrEqual(t, old, 0, "old line missing:\n%s", got)
+	require.GreaterOrEqual(t, live, old, "live marker before old:\n%s", got)
+	require.GreaterOrEqual(t, fresh, live, "new line before live:\n%s", got)
 
-	pending := cmd // ожидание следующего события
+	pending := cmd
 	m, _ = m.Update(key("esc"))
-	if m.mode != modeList || m.watchCancel != nil {
-		t.Fatal("esc должен остановить watch")
-	}
+	require.Equal(t, modeList, m.mode, "esc should stop watch")
+	require.Nil(t, m.watchCancel, "watchCancel should be cleared")
+
 	lines := len(m.watchLines)
-	msg := run(t, pending) // канал закрылся после отмены
+	msg := run(t, pending)
 	m, next := m.Update(msg)
-	if next != nil || len(m.watchLines) != lines {
-		t.Error("сообщение после выхода должно игнорироваться")
-	}
+	assert.Nil(t, next, "message after exit should be ignored")
+	assert.Len(t, m.watchLines, lines, "lines should not change after exit")
 }
 
 func watchingModel() Model {
@@ -374,25 +335,19 @@ func TestUpdate_WatchFailures(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			m, cmd := watchingModel().Update(tt.msg)
-			if cmd != nil {
-				t.Error("ждать больше нечего")
-			}
-			if len(m.watchLines) != 1 || !strings.Contains(m.watchLines[0], tt.want) {
-				t.Errorf("строки: %q", m.watchLines)
-			}
+			assert.Nil(t, cmd, "no command expected")
+			require.Len(t, m.watchLines, 1, "expected a single watch line")
+			assert.Contains(t, m.watchLines[0], tt.want, "watch line mismatch")
 		})
 	}
 }
 
 func TestUpdate_CopyNotice(t *testing.T) {
 	m, _ := watchingModel().Update(watchCopiedMsg{})
-	if m.watchNotice != "copied! " {
-		t.Errorf("notice = %q", m.watchNotice)
-	}
+	assert.Equal(t, "copied! ", m.watchNotice, "notice after copy")
+
 	m, _ = m.Update(watchCopiedMsg{err: errors.New("no xclip")})
-	if m.watchNotice != "copy error: no xclip" {
-		t.Errorf("notice = %q", m.watchNotice)
-	}
+	assert.Equal(t, "copy error: no xclip", m.watchNotice, "notice after copy error")
 }
 
 func TestCopyWatchCmd(t *testing.T) {
@@ -400,22 +355,22 @@ func TestCopyWatchCmd(t *testing.T) {
 	cmd := m.copyWatchCmd()
 	m.watchLines[0] = "changed"
 
-	if msg := cmd().(watchCopiedMsg); msg.err != nil {
-		t.Skipf("буфер обмена недоступен: %v", msg.err)
+	msg, ok := cmd().(watchCopiedMsg)
+	require.True(t, ok, "expected watchCopiedMsg, got %T", cmd())
+	if msg.err != nil {
+		t.Skipf("clipboard unavailable: %v", msg.err)
 	}
+
 	got, err := clipboard.ReadAll()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "a\nb" {
-		t.Errorf("в буфере %q", got)
-	}
+	require.NoError(t, err, "clipboard read failed")
+	assert.Equal(t, "a\nb", got, "clipboard content mismatch")
 }
 
 func TestStartWatch_NoSelection(t *testing.T) {
 	m := New(nil, theme.Theme{})
 	got, cmd := m.startWatch()
-	if cmd != nil || got.mode != modeList || got.watchID != 0 || got.watchCancel != nil {
-		t.Error("без выбранного бакета watch не должен стартовать")
-	}
+	assert.Nil(t, cmd, "watch should not start without a selected bucket")
+	assert.Equal(t, modeList, got.mode, "mode mismatch")
+	assert.Zero(t, got.watchID, "watchID should be zero")
+	assert.Nil(t, got.watchCancel, "watchCancel should be nil")
 }

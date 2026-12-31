@@ -7,15 +7,17 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/require"
 )
 
 const timeout = 5 * time.Second
 
-// newWatchFixture: сервер, пустой бакет "cfg" и клиент.
+// newWatchFixture: сервер, пустой бакет "test-bucket" и клиент.
 func newWatchFixture(t *testing.T) (*Client, context.Context) {
 	t.Helper()
 	c := NewNatsClient(t)
-	createBucketWithConfig(t, c, jetstream.KeyValueConfig{Bucket: "cfg"})
+	err := c.CreateBucket(t.Context(), "test-bucket")
+	require.NoError(t, err, "expected create bucket")
 	ctx, cancel := context.WithTimeout(t.Context(), 4*timeout)
 	t.Cleanup(cancel)
 	return c, ctx
@@ -64,11 +66,11 @@ func check(t *testing.T, e jetstream.KeyValueEntry, key, value string, op jetstr
 
 func TestWatchBucket_SnapshotThenUpdates(t *testing.T) {
 	c, ctx := newWatchFixture(t)
-	seedKV(t, c, "cfg", "a", "old")
-	seedKV(t, c, "cfg", "a", "1")
-	seedKV(t, c, "cfg", "b", "2")
+	seedKeyValue(t, c, "test-bucket", "a", "old")
+	seedKeyValue(t, c, "test-bucket", "a", "1")
+	seedKeyValue(t, c, "test-bucket", "b", "2")
 
-	ch, err := c.WatchBucket(ctx, "cfg")
+	ch, err := c.WatchBucket(ctx, "test-bucket")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +81,10 @@ func TestWatchBucket_SnapshotThenUpdates(t *testing.T) {
 		t.Fatalf("ожидался nil после снимка, получен ключ %q", e.Key())
 	}
 
-	seedKV(t, c, "cfg", "c", "3")
+	seedKeyValue(t, c, "test-bucket", "c", "3")
 	check(t, recv(t, ch), "c", "3", jetstream.KeyValuePut)
 
-	kv, err := c.js.KeyValue(ctx, "cfg")
+	kv, err := c.js.KeyValue(ctx, "test-bucket")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +96,7 @@ func TestWatchBucket_SnapshotThenUpdates(t *testing.T) {
 
 func TestWatchBucket_EmptyBucket(t *testing.T) {
 	c, ctx := newWatchFixture(t)
-	ch, err := c.WatchBucket(ctx, "cfg")
+	ch, err := c.WatchBucket(ctx, "test-bucket")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,9 +115,6 @@ func TestWatchBucket_BucketNotFound(t *testing.T) {
 		t.Fatal("при ошибке канал должен быть nil")
 	}
 }
-
-// KeyValue дополняет общий fakeJS из хелперов.
-func (f fakeJS) KeyValue(context.Context, string) (jetstream.KeyValue, error) { return f.kv, nil }
 
 type fakeKV struct {
 	jetstream.KeyValue
@@ -146,7 +145,7 @@ func (w *fakeWatcher) Stop() error                             { close(w.stopped
 func TestWatchBucket_WatchError(t *testing.T) {
 	want := errors.New("boom")
 	c := &Client{js: &fakeJS{kv: fakeKV{err: want}}}
-	ch, err := c.WatchBucket(context.Background(), "cfg")
+	ch, err := c.WatchBucket(context.Background(), "test-bucket")
 	if !errors.Is(err, want) || ch != nil {
 		t.Fatalf("ch = %v, err = %v", ch, err)
 	}
@@ -178,7 +177,7 @@ func TestWatchBucket_Shutdown(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
-			ch, err := c.WatchBucket(ctx, "cfg")
+			ch, err := c.WatchBucket(ctx, "test-bucket")
 			if err != nil {
 				t.Fatal(err)
 			}

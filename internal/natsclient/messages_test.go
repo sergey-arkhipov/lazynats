@@ -23,6 +23,8 @@ type fakeJS struct {
 
 func (f fakeJS) Stream(context.Context, string) (jetstream.Stream, error) { return f.stream, nil }
 
+func (f fakeJS) KeyValue(context.Context, string) (jetstream.KeyValue, error) { return f.kv, nil }
+
 type fakeStream struct {
 	jetstream.Stream
 	info        *jetstream.StreamInfo

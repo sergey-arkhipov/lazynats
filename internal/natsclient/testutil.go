@@ -58,22 +58,13 @@ func NewNatsClient(t *testing.T) *Client {
 	return c
 }
 
-// seedKV puts a value into an existing KV bucket using an independent
+// seedKeyValue puts a value into an existing KV bucket using an independent
 // connection, so tests aren't relying on any Client method beyond the
 // one actually under test.
-func seedKV(t *testing.T, c *Client, bucket, key, value string) {
-	t.Helper()
-
-	kv, err := c.js.KeyValue(t.Context(), bucket)
-	require.NoError(t, err, "expected open bucket")
-	_, err = kv.Put(context.Background(), key, []byte(value))
-	require.NoError(t, err, "expected put key")
-}
-
 func seedKeyValue(t *testing.T, c *Client, bucket, key, value string) {
 	t.Helper()
 
-	kv, err := c.js.KeyValue(context.Background(), bucket)
+	kv, err := c.js.KeyValue(t.Context(), bucket)
 	require.NoError(t, err, "expected open bucket")
 	_, err = kv.Put(context.Background(), key, []byte(value))
 	require.NoError(t, err, "expected put key")
