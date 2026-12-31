@@ -19,6 +19,8 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type watchEntry struct {
@@ -80,30 +82,22 @@ func TestFormatEntry_Body(t *testing.T) {
 	got := formatEntry(watchEntry{
 		key: "a", value: "\x1b[31m{\"n\":1}\x1b[0m", op: jetstream.KeyValuePut, rev: 4,
 	})
+
 	head, body, ok := strings.Cut(got, "\n")
-	if !ok || head != "05.03 07:08:09 PUT   rev=4 a" {
-		t.Fatalf("неверный заголовок: %q", got)
-	}
-	if strings.Contains(body, "\x1b") {
-		t.Errorf("в теле остались ANSI-коды: %q", body)
-	}
-	if squash(body) != `{"n":1}` {
-		t.Errorf("тело = %q", body)
-	}
+	require.True(t, ok, "expected newline in entry: %q", got)
+	assert.Equal(t, "05.03 07:08:09 PUT   rev=4 a", head, "header mismatch")
+	assert.NotContains(t, body, "\x1b", "body still contains ANSI codes")
+	assert.Equal(t, `{"n":1}`, squash(body), "body mismatch")
 }
 
 func TestStyleHead(t *testing.T) {
 	m := newWatchModel(80, 10)
 
 	got := ansi.Strip(m.styleHead("05.03 07:08:09 PUT rev=7 my.key"))
-	if want := "05.03 07:08:09 PUT   my.key  rev=7"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
+	assert.Equal(t, "05.03 07:08:09 PUT   my.key  rev=7", got, "formatted header mismatch")
 
 	for _, s := range []string{"", "— live —", "a b c d e", "one two three rev=1"} {
-		if got := m.styleHead(s); got != s {
-			t.Errorf("styleHead(%q) = %q, ожидалась та же строка", s, got)
-		}
+		assert.Equal(t, s, m.styleHead(s), "styleHead(%q) should return input unchanged", s)
 	}
 }
 
@@ -114,21 +108,22 @@ func TestRenderItem(t *testing.T) {
 		"\n\t" + strings.Repeat("v", 50) + "\r"
 
 	got := m.renderItem(item)
-	if strings.ContainsAny(got, "\t\r") {
-		t.Errorf("остались \\t или \\r: %q", got)
-	}
+	assert.NotContains(t, got, "\t", "tab remained in rendered item")
+	assert.NotContains(t, got, "\r", "carriage return remained in rendered item")
+
 	lines := strings.Split(got, "\n")
-	if !strings.HasSuffix(ansi.Strip(lines[0]), "…") {
-		t.Errorf("заголовок не обрезан: %q", lines[0])
+	require.NotEmpty(t, lines, "expected at least one line")
+	assert.True(t, strings.HasSuffix(ansi.Strip(lines[0]), "…"),
+		"header not truncated: %q", lines[0])
+
+	for i, l := range lines {
+		assert.LessOrEqual(t, ansi.StringWidth(l), width,
+			"line %d width exceeds %d: %q", i, width, l)
 	}
-	for _, l := range lines {
-		if w := ansi.StringWidth(l); w > width {
-			t.Errorf("строка шириной %d > %d: %q", w, width, l)
-		}
-	}
-	if n := strings.Count(squash(strings.Join(lines[1:], "")), "v"); n != 50 {
-		t.Errorf("при переносе потерян текст: %d из 50", n)
-	}
+
+	require.Greater(t, len(lines), 1, "expected wrapped body line")
+	body := squash(strings.Join(lines[1:], ""))
+	assert.Equal(t, 50, strings.Count(body, "v"), "body text lost during wrap")
 }
 
 func TestAddWatchLine_Limit(t *testing.T) {
@@ -136,13 +131,12 @@ func TestAddWatchLine_Limit(t *testing.T) {
 	for i := range maxWatchLines + 3 {
 		m.addWatchLine(fmt.Sprintf("line-%d", i))
 	}
-	if len(m.watchLines) != maxWatchLines || len(m.watchRendered) != maxWatchLines {
-		t.Fatalf("len = %d/%d", len(m.watchLines), len(m.watchRendered))
-	}
-	if first, last := m.watchLines[0], m.watchLines[maxWatchLines-1]; first != "line-3" ||
-		last != fmt.Sprintf("line-%d", maxWatchLines+2) {
-		t.Errorf("границы: %q .. %q", first, last)
-	}
+
+	require.Len(t, m.watchLines, maxWatchLines, "watchLines length")
+	require.Len(t, m.watchRendered, maxWatchLines, "watchRendered length")
+
+	assert.Equal(t, "line-3", m.watchLines[0], "first retained line")
+	assert.Equal(t, fmt.Sprintf("line-%d", maxWatchLines+2), m.watchLines[maxWatchLines-1], "last retained line")
 }
 
 func TestAddWatchLine_Follow(t *testing.T) {
@@ -150,15 +144,11 @@ func TestAddWatchLine_Follow(t *testing.T) {
 	for i := range 10 {
 		m.addWatchLine(fmt.Sprintf("line-%d", i))
 	}
-	if !m.watchVP.AtBottom() {
-		t.Fatal("должен следовать за новыми строками")
-	}
+	require.True(t, m.watchVP.AtBottom(), "should follow new lines")
 
 	m.watchVP.SetYOffset(2)
 	m.addWatchLine("new")
-	if m.watchVP.YOffset != 2 {
-		t.Errorf("прокрутка сдвинулась: YOffset = %d", m.watchVP.YOffset)
-	}
+	assert.Equal(t, 2, m.watchVP.YOffset, "scroll offset should not change")
 }
 
 func TestRenderWatch_Resize(t *testing.T) {
@@ -169,12 +159,10 @@ func TestRenderWatch_Resize(t *testing.T) {
 	m.watchVP.Width = 20
 	m.renderWatch()
 
-	if m.watchRendered[0] == before || ansi.StringWidth(m.watchRendered[0]) > 20 {
-		t.Errorf("не перерисовано под новую ширину: %q", m.watchRendered[0])
-	}
-	if !strings.HasSuffix(m.watchLines[0], strings.Repeat("k", 40)) {
-		t.Error("исходная строка не должна меняться")
-	}
+	assert.NotEqual(t, before, m.watchRendered[0], "should re-render for new width")
+	assert.LessOrEqual(t, ansi.StringWidth(m.watchRendered[0]), 20, "rendered line too wide")
+	assert.True(t, strings.HasSuffix(m.watchLines[0], strings.Repeat("k", 40)),
+		"source line should not change")
 }
 
 func TestWatchView(t *testing.T) {
@@ -185,9 +173,7 @@ func TestWatchView(t *testing.T) {
 
 	got := ansi.Strip(m.watchView())
 	for _, want := range []string{"Watch: cfg", "y — copy", "copied", "— live —"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("нет %q в:\n%s", want, got)
-		}
+		assert.Contains(t, got, want, "missing %q in watch view", want)
 	}
 }
 
@@ -199,15 +185,18 @@ func TestWaitWatch(t *testing.T) {
 
 	next := func() watchEventMsg { return waitWatch(1, 2, ch)().(watchEventMsg) }
 
-	if msg := next(); !msg.ok || msg.gen != 1 || msg.id != 2 || msg.entry.Key() != "a" {
-		t.Errorf("событие: %+v", msg)
-	}
-	if msg := next(); !msg.ok || msg.entry != nil {
-		t.Errorf("конец снимка: %+v", msg)
-	}
-	if msg := next(); msg.ok {
-		t.Errorf("закрытый канал: %+v", msg)
-	}
+	msg := next()
+	require.True(t, msg.ok, "expected ok event")
+	assert.Equal(t, 1, msg.gen, "generation mismatch")
+	assert.Equal(t, 2, msg.id, "id mismatch")
+	assert.Equal(t, "a", msg.entry.Key(), "key mismatch")
+
+	msg = next()
+	require.True(t, msg.ok, "expected ok snapshot end")
+	assert.Nil(t, msg.entry, "expected nil entry at snapshot end")
+
+	msg = next()
+	assert.False(t, msg.ok, "expected not-ok on closed channel")
 }
 
 func TestStopWatch(t *testing.T) {
@@ -218,9 +207,8 @@ func TestStopWatch(t *testing.T) {
 	m.StopWatch()
 	m.StopWatch() // повторный вызов безопасен
 
-	if ctx.Err() == nil || m.watchCancel != nil {
-		t.Error("watch не остановлен")
-	}
+	assert.Error(t, ctx.Err(), "watch should be stopped")
+	assert.Nil(t, m.watchCancel, "watchCancel should be cleared")
 }
 
 // Model tests
