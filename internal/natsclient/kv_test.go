@@ -13,6 +13,7 @@ import (
 // ---------------------------------------------------------------------
 
 func TestListBuckets(t *testing.T) {
+	t.Parallel()
 	t.Run("empty initially", func(t *testing.T) {
 		c := NewNatsClient(t)
 

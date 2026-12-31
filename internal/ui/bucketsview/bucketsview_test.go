@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/assert"
 
 	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/theme"
@@ -536,6 +537,14 @@ func TestViewContentMode(t *testing.T) {
 	if out == "" {
 		t.Error("View() returned empty string in content mode")
 	}
+}
+
+func TestViewWatchMode(t *testing.T) {
+	m := newTestModel()
+	m.mode = modeWatch
+	out := m.View()
+	assert.Contains(t, out, "Watch:", "expected watch panel")
+	assert.Contains(t, out, "No items", "expected no watch result")
 }
 
 // ---------------------------------------------------------------------
