@@ -77,7 +77,7 @@ func (c *Client) ConnectedURL() string {
 	if c.nc == nil {
 		return ""
 	}
-	return c.nc.ConnectedUrlRedacted()
+	return RedactURL(c.nc.ConnectedUrl())
 }
 
 // RedactURL hides credentials in a NATS URL (or comma-separated list of URLs)

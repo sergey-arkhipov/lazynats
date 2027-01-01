@@ -2,12 +2,56 @@ package natsclient
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// ---------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------
+
+func testContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func mustConnect(t *testing.T, o Options) *Client {
+	t.Helper()
+	c, err := Connect(testContext(t), o)
+	require.NoError(t, err)
+	t.Cleanup(c.Close)
+	return c
+}
+
+func startTokenServer(t *testing.T, token string) string {
+	t.Helper()
+	s, err := server.NewServer(&server.Options{
+		Host:          "127.0.0.1",
+		Port:          server.RANDOM_PORT,
+		Authorization: token,
+		JetStream:     true,
+		StoreDir:      t.TempDir(),
+		NoLog:         true,
+		NoSigs:        true,
+	})
+	require.NoError(t, err)
+
+	go s.Start()
+	t.Cleanup(func() {
+		s.Shutdown()
+		s.WaitForShutdown()
+	})
+	require.True(t, s.ReadyForConnections(5*time.Second), "server is not ready")
+
+	return s.Addr().String()
+}
 
 // ---------------------------------------------------------------------
 // Connect
@@ -16,135 +60,130 @@ import (
 func TestConnect_Success(t *testing.T) {
 	url := startJetStreamServer(t)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	c := mustConnect(t, Options{URL: url})
 
-	opt := Options{URL: url}
-	c, err := Connect(ctx, opt)
-	if err != nil {
-		t.Fatalf("Connect() error = %v", err)
-	}
-	defer c.Close()
+	assert.Equal(t, nats.CONNECTED, c.Status())
+	assert.NotEmpty(t, c.ConnectedURL())
+}
 
-	if c.Status() != nats.CONNECTED {
-		t.Errorf("Status() = %v, want %v", c.Status(), nats.CONNECTED)
+func TestConnect_Errors(t *testing.T) {
+	tests := []struct {
+		name    string
+		url     func(t *testing.T) string
+		wantErr string
+	}{
+		{
+			name:    "invalid URL",
+			url:     func(*testing.T) string { return "not valid URL" },
+			wantErr: "connect to nats",
+		},
+		{
+			name:    "JetStream not enabled",
+			url:     startPlainServer,
+			wantErr: "jetstream account info",
+		},
 	}
-	if c.ConnectedURL() == "" {
-		t.Error("ConnectedURL() is empty after a successful connect")
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := Connect(testContext(t), Options{URL: tt.url(t)})
+
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Nil(t, c)
+		})
 	}
 }
 
-func TestConnect_InvalidURL(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	opt := Options{URL: "not valid URL"}
-	_, err := Connect(ctx, opt)
-	if err == nil {
-		t.Fatal("expected an error connecting to an invalid URL, got nil")
-	}
-	if !strings.Contains(err.Error(), "connect to nats") {
-		t.Errorf("error = %q, want it to mention %q", err.Error(), "connect to nats")
-	}
-}
-
-func TestConnect_JetStreamNotEnabled(t *testing.T) {
-	// Real server, real connection — but JetStream is off, so Connect()
-	// should fail on its own account-info check and clean up after
-	// itself (close nc) rather than leaking a live connection.
-	url := startPlainServer(t)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	opt := Options{URL: url}
-	_, err := Connect(ctx, opt)
-	if err == nil {
-		t.Fatal("expected an error connecting to a server without JetStream enabled, got nil")
-	}
-	if !strings.Contains(err.Error(), "jetstream account info") {
-		t.Errorf("error = %q, want it to mention %q", err.Error(), "jetstream account info")
-	}
-}
-
-func TestConnect_ContextCancelledBeforeAccountInfo(t *testing.T) {
-	// AccountInfo is the one call in Connect() that actually uses ctx;
-	// an already-cancelled context should make Connect() fail there
-	// even though the underlying nc.Connect() (which ignores ctx)
-	// would otherwise succeed.
+func TestConnect_CancelledContext(t *testing.T) {
 	url := startJetStreamServer(t)
-
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // cancelled before Connect() is even called
+	cancel()
 
-	opt := Options{URL: url}
-	_, err := Connect(ctx, opt)
+	c, err := Connect(ctx, Options{URL: url})
 
-	if err == nil {
-		t.Fatal("expected an error from Connect() with an already-cancelled context")
-	}
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, c)
+}
+
+func TestConnect_ErrorHidesCredentials(t *testing.T) {
+	_, err := Connect(testContext(t), Options{URL: "nats://s3cr3t@127.0.0.1:1"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "xxxxx@127.0.0.1:1")
+	assert.NotContains(t, err.Error(), "s3cr3t")
+}
+
+func TestConnect_Token(t *testing.T) {
+	addr := startTokenServer(t, "s3cr3t")
+
+	t.Run("valid token", func(t *testing.T) {
+		c := mustConnect(t, Options{URL: "nats://" + addr, JWT: "s3cr3t"})
+
+		assert.Equal(t, nats.CONNECTED, c.Status())
+	})
+
+	t.Run("wrong token", func(t *testing.T) {
+		_, err := Connect(testContext(t), Options{URL: "nats://" + addr, JWT: "wrong"})
+
+		require.ErrorIs(t, err, nats.ErrAuthorization)
+	})
+
+	t.Run("token in URL is hidden", func(t *testing.T) {
+		c := mustConnect(t, Options{URL: "nats://s3cr3t@" + addr})
+
+		assert.Equal(t, "nats://xxxxx@"+addr, c.ConnectedURL())
+	})
 }
 
 // ---------------------------------------------------------------------
 // Close / Status / ConnectedURL
 // ---------------------------------------------------------------------
 
-func NewNatsClientCloseClosesConnection(t *testing.T) {
+func TestClient_Close(t *testing.T) {
 	url := startJetStreamServer(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	c := mustConnect(t, Options{URL: url})
 
-	opt := Options{URL: url}
-	c, err := Connect(ctx, opt)
-	if err != nil {
-		t.Fatalf("Connect() error = %v", err)
-	}
 	c.Close()
 
-	if c.Status() != nats.CLOSED {
-		t.Errorf("Status() after Close() = %v, want %v", c.Status(), nats.CLOSED)
-	}
+	assert.Equal(t, nats.CLOSED, c.Status())
+	assert.Empty(t, c.ConnectedURL())
+	assert.NotPanics(t, c.Close, "second Close()")
 }
 
-func NewNatsClientCloseIsIdempotent(t *testing.T) {
-	url := startJetStreamServer(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	opt := Options{URL: url}
-	c, err := Connect(ctx, opt)
-	if err != nil {
-		t.Fatalf("Connect() error = %v", err)
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			t.Fatalf("calling Close() twice panicked: %v", r)
-		}
-	}()
-	c.Close()
-	c.Close()
-}
-
-func NewNatsClientCloseNilConnDoesNotPanic(t *testing.T) {
-	c := &Client{} // zero-value, nc == nil — as if Connect() never succeeded
-	defer func() {
-		if r := recover(); r != nil {
-			t.Fatalf("Close() panicked on a zero-value Client: %v", r)
-		}
-	}()
-	c.Close()
-}
-
-func NewNatsClientStatusZeroValueClient(t *testing.T) {
+func TestClient_ZeroValue(t *testing.T) {
 	c := &Client{}
-	if got := c.Status(); got != nats.CLOSED {
-		t.Errorf("Status() on a zero-value Client = %v, want %v", got, nats.CLOSED)
-	}
+
+	assert.Equal(t, nats.CLOSED, c.Status())
+	assert.Empty(t, c.ConnectedURL())
+	assert.NotPanics(t, c.Close)
 }
 
-func NewNatsClientConnectedURLZeroValueClient(t *testing.T) {
-	c := &Client{}
-	if got := c.ConnectedURL(); got != "" {
-		t.Errorf("ConnectedURL() on a zero-value Client = %q, want empty", got)
+// ---------------------------------------------------------------------
+// RedactURL
+// ---------------------------------------------------------------------
+
+func TestRedactURL(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"empty", "", ""},
+		{"no credentials", "nats://host:4222", "nats://host:4222"},
+		{"user and password", "nats://user:pass@host:4222", "nats://xxxxx@host:4222"},
+		{"token", "nats://s3cr3t@host:4222", "nats://xxxxx@host:4222"},
+		{"no scheme", "user:pass@host:4222", "xxxxx@host:4222"},
+		{"@ in password", "nats://user:p@ss@host:4222", "nats://xxxxx@host:4222"},
+		{
+			name: "list",
+			raw:  "nats://user:pass@h1:4222,nats://h2:4222,token@h3:4222",
+			want: "nats://xxxxx@h1:4222,nats://h2:4222,xxxxx@h3:4222",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, RedactURL(tt.raw))
+		})
 	}
 }
