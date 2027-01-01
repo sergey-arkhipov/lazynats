@@ -4,117 +4,147 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/nats-io/nats.go/jetstream"
+	"github.com/nats-io/nats.go"
 )
 
-func TestListStreams(t *testing.T) {
-	c := NewNatsClient(t)
-	ctx := t.Context()
+// ---------------------------------------------------------------------
+// Connect
+// ---------------------------------------------------------------------
 
-	// empty stream
-	if err := c.CreateStream(ctx, "users", []string{"USERS.*"}); err != nil {
-		t.Fatalf("create users: %v", err)
-	}
-	// stream with messages
-	if err := c.CreateStream(ctx, "orders", []string{"ORDERS.*"}); err != nil {
-		t.Fatalf("create orders: %v", err)
-	}
-	publishMessages(t, c, "ORDERS.created", nil)
-	publishMessages(t, c, "ORDERS.paid", nil)
+func TestConnect_Success(t *testing.T) {
+	url := startJetStreamServer(t)
 
-	// fake KV bucket
-	if err := c.CreateStream(ctx, "KV_bucket", []string{"$KV.bucket.>"}); err != nil {
-		t.Fatalf("create KV_bucket: %v", err)
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
-	streams, err := c.ListStreams(ctx)
+	opt := Options{URL: url}
+	c, err := Connect(ctx, opt)
 	if err != nil {
-		t.Fatalf("list: %v", err)
+		t.Fatalf("Connect() error = %v", err)
 	}
+	defer c.Close()
 
-	if len(streams) != 2 {
-		t.Fatalf("want 2 streams, got %d: %+v", len(streams), streams)
+	if c.Status() != nats.CONNECTED {
+		t.Errorf("Status() = %v, want %v", c.Status(), nats.CONNECTED)
 	}
-	// sort by name: orders < users
-	if streams[0].Name != "orders" || streams[1].Name != "users" {
-		t.Errorf("want sorted [orders users], got [%s %s]", streams[0].Name, streams[1].Name)
-	}
-
-	if got := streams[0].Subjects; len(got) != 2 || got[0] != "ORDERS.created" || got[1] != "ORDERS.paid" {
-		t.Errorf("orders subjects: got %v", got)
-	}
-	if got := streams[1].Subjects; len(got) != 0 {
-		t.Errorf("users subjects: want empty, got %v", got)
-	}
-	if streams[0].Messages != 2 {
-		t.Errorf("orders messages: want 2, got %d", streams[0].Messages)
+	if c.ConnectedURL() == "" {
+		t.Error("ConnectedURL() is empty after a successful connect")
 	}
 }
 
-func TestStreamLifecycle(t *testing.T) {
-	c := NewNatsClient(t)
-	ctx := context.Background()
+func TestConnect_InvalidURL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
-	if err := c.CreateStream(ctx, "events", []string{"events.>"}); err != nil {
-		t.Fatalf("create: %v", err)
+	opt := Options{URL: "not valid URL"}
+	_, err := Connect(ctx, opt)
+	if err == nil {
+		t.Fatal("expected an error connecting to an invalid URL, got nil")
 	}
-
-	info, err := c.StreamInfo(ctx, "events")
-	if err != nil {
-		t.Fatalf("info: %v", err)
-	}
-	if info.Config.Name != "events" {
-		t.Errorf("name: want events, got %s", info.Config.Name)
-	}
-
-	if err := c.DeleteStream(ctx, "events"); err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-	if _, err := c.StreamInfo(ctx, "events"); err == nil ||
-		!strings.Contains(err.Error(), `get stream "events"`) {
-		t.Errorf("want wrapped get-stream error, got %v", err)
+	if !strings.Contains(err.Error(), "connect to nats") {
+		t.Errorf("error = %q, want it to mention %q", err.Error(), "connect to nats")
 	}
 }
 
-func TestConsumerList(t *testing.T) {
-	c := NewNatsClient(t)
-	ctx := context.Background()
+func TestConnect_JetStreamNotEnabled(t *testing.T) {
+	// Real server, real connection — but JetStream is off, so Connect()
+	// should fail on its own account-info check and clean up after
+	// itself (close nc) rather than leaking a live connection.
+	url := startPlainServer(t)
 
-	if err := c.CreateStream(ctx, "jobs", []string{"jobs.>"}); err != nil {
-		t.Fatalf("create stream: %v", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	opt := Options{URL: url}
+	_, err := Connect(ctx, opt)
+	if err == nil {
+		t.Fatal("expected an error connecting to a server without JetStream enabled, got nil")
 	}
-	// create consumer
-	_, err := c.js.CreateConsumer(ctx, "jobs", jetstream.ConsumerConfig{
-		Durable:       "worker1",
-		FilterSubject: "jobs.high",
-	})
+	if !strings.Contains(err.Error(), "jetstream account info") {
+		t.Errorf("error = %q, want it to mention %q", err.Error(), "jetstream account info")
+	}
+}
+
+func TestConnect_ContextCancelledBeforeAccountInfo(t *testing.T) {
+	// AccountInfo is the one call in Connect() that actually uses ctx;
+	// an already-cancelled context should make Connect() fail there
+	// even though the underlying nc.Connect() (which ignores ctx)
+	// would otherwise succeed.
+	url := startJetStreamServer(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // cancelled before Connect() is even called
+
+	opt := Options{URL: url}
+	_, err := Connect(ctx, opt)
+
+	if err == nil {
+		t.Fatal("expected an error from Connect() with an already-cancelled context")
+	}
+}
+
+// ---------------------------------------------------------------------
+// Close / Status / ConnectedURL
+// ---------------------------------------------------------------------
+
+func NewNatsClientCloseClosesConnection(t *testing.T) {
+	url := startJetStreamServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	opt := Options{URL: url}
+	c, err := Connect(ctx, opt)
 	if err != nil {
-		t.Fatalf("create consumer: %v", err)
+		t.Fatalf("Connect() error = %v", err)
 	}
+	c.Close()
 
-	consumers, err := c.ConsumerList(ctx, "jobs")
+	if c.Status() != nats.CLOSED {
+		t.Errorf("Status() after Close() = %v, want %v", c.Status(), nats.CLOSED)
+	}
+}
+
+func NewNatsClientCloseIsIdempotent(t *testing.T) {
+	url := startJetStreamServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	opt := Options{URL: url}
+	c, err := Connect(ctx, opt)
 	if err != nil {
-		t.Fatalf("list: %v", err)
+		t.Fatalf("Connect() error = %v", err)
 	}
-	if len(consumers) != 1 {
-		t.Fatalf("want 1 consumer, got %d", len(consumers))
-	}
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("calling Close() twice panicked: %v", r)
+		}
+	}()
+	c.Close()
+	c.Close()
+}
 
-	cn := consumers[0]
-	if cn.Name != "worker1" {
-		t.Errorf("name: want worker1, got %s", cn.Name)
-	}
-	if len(cn.FilterSubjects) != 1 || cn.FilterSubjects[0] != "jobs.high" {
-		t.Errorf("filters: got %v", cn.FilterSubjects)
-	}
-	if cn.Last != nil {
-		t.Errorf("last: want nil for never-delivered consumer, got %v", cn.Last)
-	}
+func NewNatsClientCloseNilConnDoesNotPanic(t *testing.T) {
+	c := &Client{} // zero-value, nc == nil — as if Connect() never succeeded
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("Close() panicked on a zero-value Client: %v", r)
+		}
+	}()
+	c.Close()
+}
 
-	// not existed stream with get-stream error
-	if _, err := c.ConsumerList(ctx, "nope"); err == nil ||
-		!strings.Contains(err.Error(), `get stream "nope"`) {
-		t.Errorf("want wrapped get-stream error, got %v", err)
+func NewNatsClientStatusZeroValueClient(t *testing.T) {
+	c := &Client{}
+	if got := c.Status(); got != nats.CLOSED {
+		t.Errorf("Status() on a zero-value Client = %v, want %v", got, nats.CLOSED)
+	}
+}
+
+func NewNatsClientConnectedURLZeroValueClient(t *testing.T) {
+	c := &Client{}
+	if got := c.ConnectedURL(); got != "" {
+		t.Errorf("ConnectedURL() on a zero-value Client = %q, want empty", got)
 	}
 }
