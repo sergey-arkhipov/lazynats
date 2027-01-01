@@ -1,10 +1,12 @@
 package main
 
 import (
-	"io"
-	"os"
+	"errors"
 	"testing"
 
+	"lazynats/internal/app"
+
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -15,41 +17,14 @@ func TestParseFlags(t *testing.T) {
 		args        []string
 		wantVersion bool
 		wantErr     bool
-		checkPath   bool
-		wantPath    string
+		wantPath    string // пусто: ожидаем непустой путь по умолчанию
 	}{
-		{
-			name:      "defaults",
-			args:      []string{},
-			checkPath: true,
-		},
-		{
-			name:     "custom config",
-			args:     []string{"--config", "/tmp/lazynats.yaml"},
-			wantPath: "/tmp/lazynats.yaml",
-		},
-		{
-			name:        "long version flag",
-			args:        []string{"--version"},
-			wantVersion: true,
-			checkPath:   true,
-		},
-		{
-			name:        "short version flag",
-			args:        []string{"-v"},
-			wantVersion: true,
-			checkPath:   true,
-		},
-		{
-			name:    "unknown flag",
-			args:    []string{"-badflag"},
-			wantErr: true,
-		},
-		{
-			name:    "help flag",
-			args:    []string{"-h"},
-			wantErr: true,
-		},
+		{name: "defaults"},
+		{name: "custom config", args: []string{"--config", "/tmp/lazynats.yaml"}, wantPath: "/tmp/lazynats.yaml"},
+		{name: "long version flag", args: []string{"--version"}, wantVersion: true},
+		{name: "short version flag", args: []string{"-v"}, wantVersion: true},
+		{name: "unknown flag", args: []string{"-badflag"}, wantErr: true},
+		{name: "help flag", args: []string{"-h"}, wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -61,46 +36,45 @@ func TestParseFlags(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-
 			assert.Equal(t, tt.wantVersion, showVersion)
 
-			if tt.checkPath {
+			if tt.wantPath == "" {
 				assert.NotEmpty(t, opts.ConfigPath)
-			} else if tt.wantPath != "" {
+			} else {
 				assert.Equal(t, tt.wantPath, opts.ConfigPath)
 			}
 		})
 	}
 }
 
-func TestRun_Version(t *testing.T) {
-	code := run([]string{"--version"})
-	assert.Equal(t, 0, code)
-}
+func TestMainExitCode(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		appErr   error
+		wantCode int
+		wantRun  bool
+	}{
+		{name: "normal exit", args: []string{"--config", "cfg.yaml"}, wantRun: true},
+		{name: "app error", args: []string{"--config", "cfg.yaml"}, appErr: errors.New("boom"), wantCode: 1, wantRun: true},
+		{name: "version", args: []string{"--version"}},
+		{name: "parse error", args: []string{"-badflag"}, wantCode: 1},
+	}
 
-func TestRun_VersionShort(t *testing.T) {
-	code := run([]string{"-v"})
-	assert.Equal(t, 0, code)
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			orig := appRun
+			t.Cleanup(func() { appRun = orig })
 
-func TestRun_ParseError(t *testing.T) {
-	code := run([]string{"-badflag"})
-	assert.Equal(t, 1, code)
-}
+			called := false
+			appRun = func(opts app.Options, _ ...tea.ProgramOption) error {
+				called = true
+				assert.Equal(t, "cfg.yaml", opts.ConfigPath)
+				return tt.appErr
+			}
 
-func TestRun_RunError(t *testing.T) {
-	r, w, err := os.Pipe()
-	require.NoError(t, err)
-	stderrOrig := os.Stderr
-	os.Stderr = w
-	t.Cleanup(func() { os.Stderr = stderrOrig })
-
-	code := run([]string{"-c", "does-not-exist.yaml"})
-
-	err = w.Close()
-	require.NoError(t, err)
-	out, _ := io.ReadAll(r)
-
-	assert.Equal(t, 1, code)
-	assert.Contains(t, string(out), "lazynats:")
+			assert.Equal(t, tt.wantCode, run(tt.args))
+			assert.Equal(t, tt.wantRun, called)
+		})
+	}
 }
