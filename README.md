@@ -116,9 +116,10 @@ List (Streams / Buckets):
 - `enter` — open content view (same as `l` on the right panel)
 - `r` — refresh current tab
 - `s` — choose a server (`n` in the dialog — enter a new URL)
-- `q` / `ctrl+c` — quit
 - `n` — create stream/message or bucket/key value
 - `d` — delete stream or bucket/key
+- `w` — watch bucket
+- `q` / `ctrl+c` — quit
 
 Content view (after `enter` / `l` on a subject or key):
 
@@ -299,6 +300,7 @@ go build -o lazynats .
 - `s` — выбор сервера (`n` в окне — ввести новый URL)
 - `n` — создать стрим/сообщение или бакет/ключ-значение
 - `d` — удалить стрим или бакет/ключ
+- `w` — наблюдать за бакетом
 - `q` / `ctrl+c` — выход
 
 Панель содержимого (после `enter` / `l` на subject-е или ключе):
