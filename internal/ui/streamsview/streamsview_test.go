@@ -8,8 +8,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/assert"
 
 	"lazynats/internal/natsclient"
+	"lazynats/internal/ui/tab"
 	"lazynats/internal/ui/theme"
 )
 
@@ -725,5 +727,16 @@ func TestSetSizeVerticalLayoutSubjectsUsable(t *testing.T) {
 	out := m.View()
 	if !strings.Contains(out, "orders.created") {
 		t.Errorf("expected subject visible in vertical layout, got:\n%s", out)
+	}
+}
+
+func TestMessagesGeneration(t *testing.T) {
+	for _, msg := range []tab.Scoped{
+		streamsLoadedMsg{gen: 7},
+		messagesLoadedMsg{gen: 7},
+		streamInfoLoadedMsg{gen: 7},
+		streamConsumersLoadedMsg{gen: 7},
+	} {
+		assert.Equal(t, 7, msg.Generation(), "%T", msg)
 	}
 }

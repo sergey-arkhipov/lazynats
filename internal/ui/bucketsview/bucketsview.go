@@ -75,12 +75,16 @@ type bucketsLoadedMsg struct {
 	err   error
 }
 
+func (m bucketsLoadedMsg) Generation() int { return m.gen }
+
 type keysLoadedMsg struct {
 	gen    int
 	bucket string
 	items  []string
 	err    error
 }
+
+func (m keysLoadedMsg) Generation() int { return m.gen }
 
 type valueLoadedMsg struct {
 	gen    int
@@ -90,12 +94,16 @@ type valueLoadedMsg struct {
 	err    error
 }
 
+func (m valueLoadedMsg) Generation() int { return m.gen }
+
 type bucketStatusLoadedMsg struct {
 	gen    int
 	bucket string
 	status jetstream.KeyValueStatus
 	err    error
 }
+
+func (m bucketStatusLoadedMsg) Generation() int { return m.gen }
 
 // entrySnapshot — the small subset of jetstream.KeyValueEntry the UI needs
 // (we don't carry the interface itself out through a tea.Msg, for simplicity).
@@ -314,9 +322,6 @@ func (m *Model) SetGeneration(gen int) { m.gen = gen }
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case bucketsLoadedMsg:
-		if msg.gen != m.gen {
-			return m, nil
-		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -330,9 +335,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, m.loadKeysForSelection()
 
 	case keysLoadedMsg:
-		if msg.gen != m.gen {
-			return m, nil
-		}
 		// Guard against a stale response: if the user filtered/moved to a
 		// different bucket while this request was in flight, an older
 		// request for a previously-selected bucket could complete after
@@ -354,9 +356,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case valueLoadedMsg:
-		if msg.gen != m.gen {
-			return m, nil
-		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -366,9 +365,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case bucketStatusLoadedMsg:
-		if msg.gen != m.gen {
-			return m, nil
-		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil

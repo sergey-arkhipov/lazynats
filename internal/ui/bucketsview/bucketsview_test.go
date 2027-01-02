@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"lazynats/internal/natsclient"
+	"lazynats/internal/ui/tab"
 	"lazynats/internal/ui/theme"
 )
 
@@ -955,5 +956,16 @@ func TestUpdateWatchMode_KeysDoNotReachList(t *testing.T) {
 	}
 	if m.mode != modeWatch {
 		t.Errorf("mode = %v, want modeWatch", m.mode)
+	}
+}
+
+func TestMessagesGeneration(t *testing.T) {
+	for _, msg := range []tab.Scoped{
+		bucketsLoadedMsg{gen: 7},
+		keysLoadedMsg{gen: 7},
+		valueLoadedMsg{gen: 7},
+		bucketStatusLoadedMsg{gen: 7},
+	} {
+		assert.Equal(t, 7, msg.Generation(), "%T", msg)
 	}
 }

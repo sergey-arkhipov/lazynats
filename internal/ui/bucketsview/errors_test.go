@@ -86,25 +86,6 @@ func TestLoadErrorKeepsPreviousData(t *testing.T) {
 	}
 }
 
-func TestErrorFromOldConnectionIsIgnored(t *testing.T) {
-	for _, tc := range errorCases {
-		t.Run(tc.name, func(t *testing.T) {
-			m := newLoadedModel(t)
-			oldGen := m.gen
-			m.SetGeneration(oldGen + 1)
-
-			m, cmd := m.Update(tc.msg(oldGen, errBoom))
-
-			if m.err != nil {
-				t.Errorf("stale error was applied: %v", m.err)
-			}
-			if cmd != nil {
-				t.Error("expected no command for a stale message")
-			}
-		})
-	}
-}
-
 func TestSuccessfulLoadClearsError(t *testing.T) {
 	successes := map[string]tea.Msg{
 		"buckets": bucketsLoadedMsg{items: []natsclient.BucketSummary{{Name: "a"}}},
@@ -139,51 +120,9 @@ func TestKeysErrorForUnselectedBucketIsIgnored(t *testing.T) {
 	}
 }
 
-// Успешный ответ от старого соединения тоже не должен ничего менять:
-// ни подменять списки, ни сбрасывать текущую ошибку.
-func TestSuccessFromOldConnectionIsIgnored(t *testing.T) {
-	cases := map[string]func(gen int) tea.Msg{
-		"buckets": func(gen int) tea.Msg {
-			return bucketsLoadedMsg{gen: gen, items: []natsclient.BucketSummary{{Name: "old"}}}
-		},
-		"keys": func(gen int) tea.Msg {
-			return keysLoadedMsg{gen: gen, bucket: "a", items: []string{"old1", "old2"}}
-		},
-		"value": func(gen int) tea.Msg {
-			return valueLoadedMsg{gen: gen, bucket: "a", key: "k1"}
-		},
-		"status": func(gen int) tea.Msg {
-			return bucketStatusLoadedMsg{gen: gen, bucket: "a"}
-		},
-	}
-
-	for name, msg := range cases {
-		t.Run(name, func(t *testing.T) {
-			m := newLoadedModel(t)
-			oldGen := m.gen
-			m.SetGeneration(oldGen + 1)
-			m.err = errBoom
-
-			m, cmd := m.Update(msg(oldGen))
-
-			if !errors.Is(m.err, errBoom) {
-				t.Errorf("stale response changed err: %v", m.err)
-			}
-			if cmd != nil {
-				t.Error("expected no command for a stale message")
-			}
-			if got := len(m.buckets.Items()); got != 2 {
-				t.Errorf("buckets = %d, want 2", got)
-			}
-			if got := len(m.keysL.Items()); got != 1 {
-				t.Errorf("keys = %d, want 1", got)
-			}
-		})
-	}
-}
-
 // Без выбранного бакета или ключа режим просмотра не открывается.
 func TestEnterWithoutSelectionDoesNothing(t *testing.T) {
+	t.Parallel()
 	noBuckets := func(t *testing.T) Model {
 		return New(nil, theme.Theme{})
 	}
