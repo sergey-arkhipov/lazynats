@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/tab"
@@ -36,29 +37,18 @@ func TestStreamItem(t *testing.T) {
 		Subjects: []string{"orders.>", "orders.new"},
 		Messages: 42,
 	}}
-	if got := si.Title(); got != "orders" {
-		t.Errorf("Title() = %q, want %q", got, "orders")
-	}
-	wantDesc := "2 subj · 42 msgs"
-	if got := si.Description(); got != wantDesc {
-		t.Errorf("Description() = %q, want %q", got, wantDesc)
-	}
-	if got := si.FilterValue(); got != "orders" {
-		t.Errorf("FilterValue() = %q, want %q", got, "orders")
-	}
+
+	assert.Equal(t, "orders", si.Title())
+	assert.Equal(t, "2 subj · 42 msgs", si.Description())
+	assert.Equal(t, "orders", si.FilterValue())
 }
 
 func TestSubjectItem(t *testing.T) {
 	si := subjectItem{subject: "orders.created"}
-	if got := si.Title(); got != "orders.created" {
-		t.Errorf("Title() = %q, want %q", got, "orders.created")
-	}
-	if got := si.Description(); got != "" {
-		t.Errorf("Description() = %q, want %q", got, "")
-	}
-	if got := si.FilterValue(); got != "orders.created" {
-		t.Errorf("FilterValue() = %q, want %q", got, "orders.created")
-	}
+
+	assert.Equal(t, "orders.created", si.Title())
+	assert.Empty(t, si.Description())
+	assert.Equal(t, "orders.created", si.FilterValue())
 }
 
 // ---------------------------------------------------------------------
@@ -68,82 +58,61 @@ func TestSubjectItem(t *testing.T) {
 func TestNew(t *testing.T) {
 	m := newTestModel()
 
-	if m.focus != FocusStreams {
-		t.Errorf("focus = %v, want FocusStreams", m.focus)
-	}
-	if m.mode != modeList {
-		t.Errorf("mode = %v, want modeList", m.mode)
-	}
-	if m.streams.Title != "Streams" {
-		t.Errorf("streams.Title = %q, want %q", m.streams.Title, "Streams")
-	}
-	if m.subjects.Title != "Subjects" {
-		t.Errorf("subjects.Title = %q, want %q", m.subjects.Title, "Subjects")
-	}
-	if m.width != 90 || m.height != 30 {
-		t.Errorf("size = (%d,%d), want (90,30)", m.width, m.height)
-	}
+	assert.Equal(t, FocusStreams, m.focus)
+	assert.Equal(t, modeList, m.mode)
+	assert.Equal(t, "Streams", m.streams.Title)
+	assert.Equal(t, "Subjects", m.subjects.Title)
+	assert.Equal(t, 90, m.width)
+	assert.Equal(t, 30, m.height)
 }
 
 func TestInit(t *testing.T) {
 	m := newTestModel()
-	cmd := m.Init()
-	if cmd == nil {
-		t.Fatal("Init() returned nil cmd")
-	}
+
+	assert.NotNil(t, m.Init())
 }
 
 func TestSetSize(t *testing.T) {
 	m := New(nil, theme.Default())
 	m.SetSize(120, 40)
 
-	if m.width != 120 || m.height != 40 {
-		t.Errorf("size = (%d,%d), want (120,40)", m.width, m.height)
-	}
-	if m.layout.Vertical {
-		t.Error("layout is vertical, want horizontal")
-	}
+	assert.Equal(t, 120, m.width)
+	assert.Equal(t, 40, m.height)
+	assert.False(t, m.layout.Vertical, "layout should be horizontal")
 }
 
 func TestFocused(t *testing.T) {
 	m := newTestModel()
-	if m.Focused() != FocusStreams {
-		t.Errorf("Focused() = %v, want FocusStreams", m.Focused())
-	}
+
+	assert.Equal(t, FocusStreams, m.Focused())
 }
 
 func TestInContentMode(t *testing.T) {
 	m := newTestModel()
-	if m.InContentMode() {
-		t.Error("InContentMode() = true, want false")
-	}
+	assert.False(t, m.InContentMode())
+
 	m.mode = modeContent
-	if !m.InContentMode() {
-		t.Error("InContentMode() = false, want true")
-	}
+	assert.True(t, m.InContentMode())
 }
 
 func TestSelectedStreamName(t *testing.T) {
 	m := newTestModel()
-	if _, ok := m.SelectedStreamName(); ok {
-		t.Error("SelectedStreamName() ok = true on empty list")
-	}
+	_, ok := m.SelectedStreamName()
+	assert.False(t, ok, "empty list")
 
 	m, _ = m.Update(streamsLoadedMsg{
 		items: []natsclient.StreamSummary{{Name: "events"}},
 	})
 
 	name, ok := m.SelectedStreamName()
-	if !ok || name != "events" {
-		t.Errorf("SelectedStreamName() = (%q, %v), want (%q, true)", name, ok, "events")
-	}
+	require.True(t, ok)
+	assert.Equal(t, "events", name)
 }
 
 func TestFiltering(t *testing.T) {
 	m := newTestModel()
-	if m.Filtering() {
-		t.Error("Filtering() = true, want false by default")
-	}
+
+	assert.False(t, m.Filtering(), "not filtering by default")
 }
 
 // ---------------------------------------------------------------------
