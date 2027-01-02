@@ -1,7 +1,9 @@
 package bucketsview
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,8 +11,10 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/assert"
 
 	"lazynats/internal/natsclient"
+	"lazynats/internal/ui/tab"
 	"lazynats/internal/ui/theme"
 )
 
@@ -536,6 +540,14 @@ func TestViewContentMode(t *testing.T) {
 	}
 }
 
+func TestViewWatchMode(t *testing.T) {
+	m := newTestModel()
+	m.mode = modeWatch
+	out := m.View()
+	assert.Contains(t, out, "Watch:", "expected watch panel")
+	assert.Contains(t, out, "No items", "expected no watch result")
+}
+
 // ---------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------
@@ -850,5 +862,110 @@ func TestUpdateKeysLoaded_NoBucketSelected(t *testing.T) {
 	newM, _ := m.Update(keysLoadedMsg{bucket: "anything", items: []string{"k1"}})
 	if len(newM.keysL.Items()) != 0 {
 		t.Errorf("expected no keys applied with nothing selected, got %d", len(newM.keysL.Items()))
+	}
+}
+
+// ---------------------------------------------------------------------
+// Update — keys in watch mode
+// ---------------------------------------------------------------------
+
+func newWatchingModel(t *testing.T) (Model, context.Context) {
+	t.Helper()
+	m := newTestModel()
+	ctx, cancel := context.WithCancel(t.Context())
+	m.mode = modeWatch
+	m.watchCancel = cancel
+	m.watchVP.Width, m.watchVP.Height = 80, 3
+	for i := range 10 {
+		m.addWatchLine(fmt.Sprintf("line-%d", i))
+	}
+	return m, ctx
+}
+
+func runeKey(r rune) tea.KeyMsg {
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}
+}
+
+func TestUpdateWatchMode_ExitKeys(t *testing.T) {
+	keys := map[string]tea.KeyMsg{
+		"esc":  {Type: tea.KeyEscape},
+		"left": {Type: tea.KeyLeft},
+		"h":    runeKey('h'),
+		"w":    runeKey('w'),
+	}
+	for name, k := range keys {
+		t.Run(name, func(t *testing.T) {
+			m, ctx := newWatchingModel(t)
+
+			newM, cmd := m.Update(k)
+
+			if newM.mode != modeList {
+				t.Errorf("mode = %v, want modeList", newM.mode)
+			}
+			if ctx.Err() == nil || newM.watchCancel != nil {
+				t.Error("watch не остановлен")
+			}
+			if cmd != nil {
+				t.Error("expected nil cmd")
+			}
+		})
+	}
+}
+
+func TestUpdateWatchMode_CopyKey(t *testing.T) {
+	m, ctx := newWatchingModel(t)
+
+	newM, cmd := m.Update(runeKey('y'))
+
+	// cmd не выполняем: само копирование проверяет TestCopyWatchCmd
+	if cmd == nil {
+		t.Fatal("expected copy cmd")
+	}
+	if newM.mode != modeWatch || ctx.Err() != nil {
+		t.Error("копирование не должно останавливать watch")
+	}
+}
+
+func TestUpdateWatchMode_Scroll(t *testing.T) {
+	m, ctx := newWatchingModel(t)
+	bottom := m.watchVP.YOffset
+
+	m, _ = m.Update(runeKey('k'))
+	if m.watchVP.YOffset != bottom-1 {
+		t.Errorf("после k YOffset = %d, want %d", m.watchVP.YOffset, bottom-1)
+	}
+	m, _ = m.Update(runeKey('j'))
+	if m.watchVP.YOffset != bottom {
+		t.Errorf("после j YOffset = %d, want %d", m.watchVP.YOffset, bottom)
+	}
+	if m.mode != modeWatch || ctx.Err() != nil {
+		t.Error("прокрутка не должна останавливать watch")
+	}
+}
+
+func TestUpdateWatchMode_KeysDoNotReachList(t *testing.T) {
+	m, _ := newWatchingModel(t)
+	m.buckets.SetItems([]list.Item{bucketItem{}, bucketItem{}})
+
+	for _, k := range []tea.KeyMsg{{Type: tea.KeyDown}, runeKey('/'), runeKey('i'), runeKey('l')} {
+		m, _ = m.Update(k)
+	}
+
+	if m.buckets.Index() != 0 || m.buckets.FilterState() != list.Unfiltered {
+		t.Error("клавиши не должны доходить до списка бакетов")
+	}
+	if m.mode != modeWatch {
+		t.Errorf("mode = %v, want modeWatch", m.mode)
+	}
+}
+
+func TestMessagesGeneration(t *testing.T) {
+	for _, msg := range []tab.Scoped{
+		bucketsLoadedMsg{gen: 7},
+		keysLoadedMsg{gen: 7},
+		valueLoadedMsg{gen: 7},
+		bucketStatusLoadedMsg{gen: 7},
+	} {
+		assert.Equal(t, 7, msg.Generation(), "%T", msg)
 	}
 }

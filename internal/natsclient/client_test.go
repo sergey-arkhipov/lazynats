@@ -2,119 +2,188 @@ package natsclient
 
 import (
 	"context"
-	"strings"
 	"testing"
+	"time"
 
-	"github.com/nats-io/nats.go/jetstream"
+	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestListStreams(t *testing.T) {
-	c := setupTestClient(t)
-	ctx := t.Context()
+// ---------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------
 
-	// empty stream
-	if err := c.CreateStream(ctx, "users", []string{"USERS.*"}); err != nil {
-		t.Fatalf("create users: %v", err)
-	}
-	// stream with messages
-	if err := c.CreateStream(ctx, "orders", []string{"ORDERS.*"}); err != nil {
-		t.Fatalf("create orders: %v", err)
-	}
-	publish(t, c, "ORDERS.created")
-	publish(t, c, "ORDERS.paid")
-
-	// fake KV bucket
-	if err := c.CreateStream(ctx, "KV_bucket", []string{"$KV.bucket.>"}); err != nil {
-		t.Fatalf("create KV_bucket: %v", err)
-	}
-
-	streams, err := c.ListStreams(ctx)
-	if err != nil {
-		t.Fatalf("list: %v", err)
-	}
-
-	if len(streams) != 2 {
-		t.Fatalf("want 2 streams, got %d: %+v", len(streams), streams)
-	}
-	// sort by name: orders < users
-	if streams[0].Name != "orders" || streams[1].Name != "users" {
-		t.Errorf("want sorted [orders users], got [%s %s]", streams[0].Name, streams[1].Name)
-	}
-
-	if got := streams[0].Subjects; len(got) != 2 || got[0] != "ORDERS.created" || got[1] != "ORDERS.paid" {
-		t.Errorf("orders subjects: got %v", got)
-	}
-	if got := streams[1].Subjects; len(got) != 0 {
-		t.Errorf("users subjects: want empty, got %v", got)
-	}
-	if streams[0].Messages != 2 {
-		t.Errorf("orders messages: want 2, got %d", streams[0].Messages)
-	}
+func testContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	return ctx
 }
 
-func TestStreamLifecycle(t *testing.T) {
-	c := setupTestClient(t)
-	ctx := context.Background()
-
-	if err := c.CreateStream(ctx, "events", []string{"events.>"}); err != nil {
-		t.Fatalf("create: %v", err)
-	}
-
-	info, err := c.StreamInfo(ctx, "events")
-	if err != nil {
-		t.Fatalf("info: %v", err)
-	}
-	if info.Config.Name != "events" {
-		t.Errorf("name: want events, got %s", info.Config.Name)
-	}
-
-	if err := c.DeleteStream(ctx, "events"); err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-	if _, err := c.StreamInfo(ctx, "events"); err == nil ||
-		!strings.Contains(err.Error(), `get stream "events"`) {
-		t.Errorf("want wrapped get-stream error, got %v", err)
-	}
+func mustConnect(t *testing.T, o Options) *Client {
+	t.Helper()
+	c, err := Connect(testContext(t), o)
+	require.NoError(t, err)
+	t.Cleanup(c.Close)
+	return c
 }
 
-func TestConsumerList(t *testing.T) {
-	c := setupTestClient(t)
-	ctx := context.Background()
-
-	if err := c.CreateStream(ctx, "jobs", []string{"jobs.>"}); err != nil {
-		t.Fatalf("create stream: %v", err)
-	}
-	// create consumer
-	_, err := c.js.CreateConsumer(ctx, "jobs", jetstream.ConsumerConfig{
-		Durable:       "worker1",
-		FilterSubject: "jobs.high",
+func startTokenServer(t *testing.T, token string) string {
+	t.Helper()
+	s, err := server.NewServer(&server.Options{
+		Host:          "127.0.0.1",
+		Port:          server.RANDOM_PORT,
+		Authorization: token,
+		JetStream:     true,
+		StoreDir:      t.TempDir(),
+		NoLog:         true,
+		NoSigs:        true,
 	})
-	if err != nil {
-		t.Fatalf("create consumer: %v", err)
+	require.NoError(t, err)
+
+	go s.Start()
+	t.Cleanup(func() {
+		s.Shutdown()
+		s.WaitForShutdown()
+	})
+	require.True(t, s.ReadyForConnections(5*time.Second), "server is not ready")
+
+	return s.Addr().String()
+}
+
+// ---------------------------------------------------------------------
+// Connect
+// ---------------------------------------------------------------------
+
+func TestConnect_Success(t *testing.T) {
+	url := startJetStreamServer(t)
+
+	c := mustConnect(t, Options{URL: url})
+
+	assert.Equal(t, nats.CONNECTED, c.Status())
+	assert.NotEmpty(t, c.ConnectedURL())
+}
+
+func TestConnect_Errors(t *testing.T) {
+	tests := []struct {
+		name    string
+		url     func(t *testing.T) string
+		wantErr string
+	}{
+		{
+			name:    "invalid URL",
+			url:     func(*testing.T) string { return "not valid URL" },
+			wantErr: "connect to nats",
+		},
+		{
+			name:    "JetStream not enabled",
+			url:     startPlainServer,
+			wantErr: "jetstream account info",
+		},
 	}
 
-	consumers, err := c.ConsumerList(ctx, "jobs")
-	if err != nil {
-		t.Fatalf("list: %v", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := Connect(testContext(t), Options{URL: tt.url(t)})
+
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Nil(t, c)
+		})
 	}
-	if len(consumers) != 1 {
-		t.Fatalf("want 1 consumer, got %d", len(consumers))
+}
+
+func TestConnect_CancelledContext(t *testing.T) {
+	url := startJetStreamServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	c, err := Connect(ctx, Options{URL: url})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, c)
+}
+
+func TestConnect_ErrorHidesCredentials(t *testing.T) {
+	_, err := Connect(testContext(t), Options{URL: "nats://s3cr3t@127.0.0.1:1"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "xxxxx@127.0.0.1:1")
+	assert.NotContains(t, err.Error(), "s3cr3t")
+}
+
+func TestConnect_Token(t *testing.T) {
+	addr := startTokenServer(t, "s3cr3t")
+
+	t.Run("valid token", func(t *testing.T) {
+		c := mustConnect(t, Options{URL: "nats://" + addr, JWT: "s3cr3t"})
+
+		assert.Equal(t, nats.CONNECTED, c.Status())
+	})
+
+	t.Run("wrong token", func(t *testing.T) {
+		_, err := Connect(testContext(t), Options{URL: "nats://" + addr, JWT: "wrong"})
+
+		require.ErrorIs(t, err, nats.ErrAuthorization)
+	})
+
+	t.Run("token in URL is hidden", func(t *testing.T) {
+		c := mustConnect(t, Options{URL: "nats://s3cr3t@" + addr})
+
+		assert.Equal(t, "nats://xxxxx@"+addr, c.ConnectedURL())
+	})
+}
+
+// ---------------------------------------------------------------------
+// Close / Status / ConnectedURL
+// ---------------------------------------------------------------------
+
+func TestClient_Close(t *testing.T) {
+	url := startJetStreamServer(t)
+	c := mustConnect(t, Options{URL: url})
+
+	c.Close()
+
+	assert.Equal(t, nats.CLOSED, c.Status())
+	assert.Empty(t, c.ConnectedURL())
+	assert.NotPanics(t, c.Close, "second Close()")
+}
+
+func TestClient_ZeroValue(t *testing.T) {
+	c := &Client{}
+
+	assert.Equal(t, nats.CLOSED, c.Status())
+	assert.Empty(t, c.ConnectedURL())
+	assert.NotPanics(t, c.Close)
+}
+
+// ---------------------------------------------------------------------
+// RedactURL
+// ---------------------------------------------------------------------
+
+func TestRedactURL(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"empty", "", ""},
+		{"no credentials", "nats://host:4222", "nats://host:4222"},
+		{"user and password", "nats://user:pass@host:4222", "nats://xxxxx@host:4222"},
+		{"token", "nats://s3cr3t@host:4222", "nats://xxxxx@host:4222"},
+		{"no scheme", "user:pass@host:4222", "xxxxx@host:4222"},
+		{"@ in password", "nats://user:p@ss@host:4222", "nats://xxxxx@host:4222"},
+		{
+			name: "list",
+			raw:  "nats://user:pass@h1:4222,nats://h2:4222,token@h3:4222",
+			want: "nats://xxxxx@h1:4222,nats://h2:4222,xxxxx@h3:4222",
+		},
 	}
 
-	cn := consumers[0]
-	if cn.Name != "worker1" {
-		t.Errorf("name: want worker1, got %s", cn.Name)
-	}
-	if len(cn.FilterSubjects) != 1 || cn.FilterSubjects[0] != "jobs.high" {
-		t.Errorf("filters: got %v", cn.FilterSubjects)
-	}
-	if cn.Last != nil {
-		t.Errorf("last: want nil for never-delivered consumer, got %v", cn.Last)
-	}
-
-	// not existed stream with get-stream error
-	if _, err := c.ConsumerList(ctx, "nope"); err == nil ||
-		!strings.Contains(err.Error(), `get stream "nope"`) {
-		t.Errorf("want wrapped get-stream error, got %v", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, RedactURL(tt.raw))
+		})
 	}
 }

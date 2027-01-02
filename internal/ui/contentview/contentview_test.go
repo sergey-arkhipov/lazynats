@@ -12,6 +12,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
@@ -33,68 +35,64 @@ func newTestModel() Model {
 	return New(theme.Theme{})
 }
 
-func TestModel_SetContent_SetsBodyAndResetsNotice(t *testing.T) {
-	m := newTestModel()
-	m.SetSize(80, 20)
-	m.SetContent("subject.foo", "seq: 12", "hello world")
+func TestModel_SetContent(t *testing.T) {
+	t.Run("sets fields and resets notice", func(t *testing.T) {
+		t.Parallel()
+		m := newTestModel()
+		m.SetSize(80, 20)
+		m.notice = "old notice"
 
-	if m.Body() != "hello world" {
-		t.Errorf("Body() = %q, want %q", m.Body(), "hello world")
-	}
-	if m.notice != "" {
-		t.Errorf("expected notice to be reset on SetContent, got %q", m.notice)
-	}
-	if m.title != "subject.foo" {
-		t.Errorf("title = %q, want %q", m.title, "subject.foo")
-	}
-	if m.subtitle != "seq: 12" {
-		t.Errorf("subtitle = %q, want %q", m.subtitle, "seq: 12")
-	}
+		m.SetContent("subject.foo", "seq: 12", "hello world")
+
+		assert.Equal(t, "subject.foo", m.title)
+		assert.Equal(t, "seq: 12", m.subtitle)
+		assert.Equal(t, "hello world", m.Body())
+		assert.Empty(t, m.notice)
+	})
+
+	t.Run("wrapping does not change body", func(t *testing.T) {
+		t.Parallel()
+		m := newTestModel()
+		m.SetSize(10, 20)
+		long := strings.Repeat("word ", 20)
+
+		m.SetContent("t", "", long)
+
+		assert.Equal(t, long, m.Body())
+	})
+
+	t.Run("without prior SetSize", func(t *testing.T) {
+		t.Parallel()
+		m := newTestModel()
+
+		m.SetContent("t", "", "some body text")
+
+		assert.Equal(t, "some body text", m.Body())
+	})
 }
 
-func TestModel_SetBytes_JSON(t *testing.T) {
-	m := newTestModel()
-	m.SetSize(80, 20)
-	m.SetBytes("key", "rev: 7", []byte(`{"a":1}`))
-
-	if m.title != "key" {
-		t.Errorf("title = %q, want %q", m.title, "key")
+func TestModel_SetBytes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		raw  []byte
+		want string
+	}{
+		{"JSON is indented", []byte(`{"a":1}`), "{\n  \"a\": 1\n}"},
+		{"non-JSON is kept as is", []byte("binary\x00data"), "binary\x00data"},
 	}
-	if m.subtitle != "rev: 7" {
-		t.Errorf("subtitle = %q, want %q", m.subtitle, "rev: 7")
-	}
-	wantBody := "{\n  \"a\": 1\n}"
-	if m.Body() != wantBody {
-		t.Errorf("Body() = %q, want %q", m.Body(), wantBody)
-	}
-}
 
-func TestModel_SetBytes_NotJSON(t *testing.T) {
-	m := newTestModel()
-	m.SetSize(80, 20)
-	raw := []byte("binary\x00data")
-	m.SetBytes("raw", "", raw)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel()
+			m.SetSize(80, 20)
 
-	if m.Body() != "binary\x00data" {
-		t.Errorf("Body() = %q, want %q", m.Body(), "binary\x00data")
-	}
-}
+			m.SetBytes("key", "rev: 7", tt.raw)
 
-func TestModel_SetContent_BodyUnaffectedByWrapping(t *testing.T) {
-	m := newTestModel()
-	m.SetSize(10, 20)
-	long := strings.Repeat("word ", 20)
-	m.SetContent("t", "", long)
-	if m.Body() != long {
-		t.Errorf("Body() was mutated by wrapping.\n got: %q\nwant: %q", m.Body(), long)
-	}
-}
-
-func TestModel_SetContent_WithoutPriorSetSize(t *testing.T) {
-	m := newTestModel()
-	m.SetContent("t", "", "some body text")
-	if m.Body() != "some body text" {
-		t.Errorf("Body() = %q", m.Body())
+			assert.Equal(t, "key", m.title)
+			assert.Equal(t, "rev: 7", m.subtitle)
+			assert.Equal(t, tt.want, m.Body())
+		})
 	}
 }
 
@@ -234,78 +232,76 @@ func (e errString) Error() string { return string(e) }
 // Model: View
 // ---------------------------------------------------------------------
 
-func TestModel_View_ContainsTitleAndDivider(t *testing.T) {
-	m := newTestModel()
-	m.SetSize(40, 10)
-	m.SetContent("bucket.mykey", "rev: 3", "the value")
+func TestModel_View(t *testing.T) {
+	setup := func(title, subtitle, body string) Model {
+		m := newTestModel()
+		m.SetSize(40, 10)
+		m.SetContent(title, subtitle, body)
+		return m
+	}
 
-	out := stripANSI(m.View())
-	if !strings.Contains(out, "bucket.mykey") {
-		t.Errorf("View() missing title, got: %q", out)
-	}
-	if !strings.Contains(out, "rev: 3") {
-		t.Errorf("View() missing subtitle, got: %q", out)
-	}
-	if !strings.Contains(out, "the value") {
-		t.Errorf("View() missing body content, got: %q", out)
-	}
-	if !strings.Contains(out, "----------") {
-		t.Errorf("View() missing divider line, got: %q", out)
-	}
-}
+	t.Run("title, subtitle, body and divider", func(t *testing.T) {
+		m := setup("bucket.mykey", "rev: 3", "the value")
 
-func TestModel_View_ShowsNoticeAfterCopy(t *testing.T) {
-	m := newTestModel()
-	m.SetSize(40, 10)
-	m.SetContent("t", "", "body")
-	m, _ = m.Update(CopyResultMsg{Err: nil})
+		out := stripANSI(m.View())
 
-	out := stripANSI(m.View())
-	if !strings.Contains(out, "copied to clipboard") {
-		t.Errorf("View() missing copy notice, got: %q", out)
-	}
-}
-
-func TestModel_View_NoSubtitleNoExtraSpacing(t *testing.T) {
-	m := newTestModel()
-	m.SetSize(40, 10)
-	m.SetContent("only-title", "", "body")
-
-	out := m.View()
-	lines := strings.Split(out, "\n")
-	if len(lines) < 1 || strings.TrimRight(stripANSI(lines[0]), " ") != "only-title" {
-		t.Errorf("expected first line to be the title, got lines: %v", lines)
-	}
-	if len(lines) < 2 || !strings.Contains(stripANSI(lines[1]), "---") {
-		t.Errorf("expected second line to be the divider when subtitle/notice are empty, got: %q", lines)
-	}
-}
-
-func TestHeaderBlock_WrapsTitle(t *testing.T) {
-	m := Model{
-		theme: theme.Default(),
-		title: "eskcht.aminam.523c2a16-2556-4860-a0ee-bd9ca1ef0a50.operator.robot.command.transfer",
-		width: 40,
-	}
-	got := m.headerBlock()
-	for i, line := range strings.Split(got, "\n") {
-		if w := lipgloss.Width(line); w > 40 {
-			t.Errorf("line %d width %d > 40: %q", i, w, line)
+		for _, want := range []string{"bucket.mykey", "rev: 3", "the value", "----------"} {
+			assert.Contains(t, out, want)
 		}
-	}
+	})
+
+	t.Run("notice after copy", func(t *testing.T) {
+		m := setup("t", "", "body")
+		m, _ = m.Update(CopyResultMsg{})
+
+		assert.Contains(t, stripANSI(m.View()), "copied to clipboard")
+	})
+
+	t.Run("no extra spacing without subtitle", func(t *testing.T) {
+		m := setup("only-title", "", "body")
+
+		lines := strings.Split(stripANSI(m.View()), "\n")
+
+		require.GreaterOrEqual(t, len(lines), 2)
+		assert.Equal(t, "only-title", strings.TrimRight(lines[0], " "))
+		assert.Contains(t, lines[1], "---")
+	})
 }
 
-func TestHeaderBlock_WrapsMeta(t *testing.T) {
-	m := Model{
-		theme:    theme.Default(),
-		title:    "t",
-		subtitle: "stream=Client-chats-eskcht-aminam · 1 msg · esc/h/← back · y copy",
-		width:    30,
+func TestHeaderBlock(t *testing.T) {
+	tests := []struct {
+		name  string
+		model Model
+	}{
+		{
+			name: "wrap long title",
+			model: Model{
+				title: "eskcht.aminam.523c2a16-2556-4860-a0ee-bd9ca1ef0a50.operator.robot.command.transfer",
+				width: 40,
+			},
+		},
+		{
+			name: "wrap long meta",
+			model: Model{
+				title:    "t",
+				subtitle: "stream=Client-chats-eskcht-aminam · 1 msg · esc/h/← back · y copy",
+				notice:   "Copied!",
+				width:    30,
+			},
+		},
 	}
-	got := m.headerBlock()
-	for i, line := range strings.Split(got, "\n") {
-		if w := lipgloss.Width(line); w > 30 {
-			t.Errorf("line %d width %d > 30: %q", i, w, line)
-		}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := tt.model
+			m.theme = theme.Default()
+
+			got := m.headerBlock()
+
+			assert.Greater(t, lipgloss.Height(got), 1, "header is not wrapped: %q", got)
+			for i, line := range strings.Split(got, "\n") {
+				assert.LessOrEqualf(t, lipgloss.Width(line), m.width, "line %d: %q", i, line)
+			}
+		})
 	}
 }

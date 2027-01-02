@@ -11,6 +11,12 @@ import (
 	"lazynats/internal/ui/statusbar"
 )
 
+// Scoped is a message bound to a connection generation.
+type Scoped interface{ Generation() int }
+
+// Generation returns the connection generation of the action. It implements Scoped.
+func (m ActionDoneMsg) Generation() int { return m.Gen }
+
 const actionTimeout = 10 * time.Second
 
 // Page is one top-level tab. The root model knows nothing about its contents.

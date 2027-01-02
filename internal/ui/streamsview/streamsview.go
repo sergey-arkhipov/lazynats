@@ -75,6 +75,8 @@ type streamsLoadedMsg struct {
 	err   error
 }
 
+func (m streamsLoadedMsg) Generation() int { return m.gen }
+
 type messagesLoadedMsg struct {
 	gen     int
 	stream  string
@@ -83,6 +85,8 @@ type messagesLoadedMsg struct {
 	err     error
 }
 
+func (m messagesLoadedMsg) Generation() int { return m.gen }
+
 type streamInfoLoadedMsg struct {
 	gen  int
 	name string
@@ -90,12 +94,16 @@ type streamInfoLoadedMsg struct {
 	err  error
 }
 
+func (m streamInfoLoadedMsg) Generation() int { return m.gen }
+
 type streamConsumersLoadedMsg struct {
 	gen          int
 	name         string
 	consumerInfo []natsclient.ConsumerInfo
 	err          error
 }
+
+func (m streamConsumersLoadedMsg) Generation() int { return m.gen }
 
 // SelectedStreamMsg move up when stream selected.
 type SelectedStreamMsg struct {
@@ -270,9 +278,6 @@ func (m *Model) SetGeneration(gen int) { m.gen = gen }
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case streamsLoadedMsg:
-		if msg.gen != m.gen {
-			return m, nil
-		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -286,9 +291,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, m.refreshSubjectsForSelection()
 
 	case messagesLoadedMsg:
-		if msg.gen != m.gen {
-			return m, nil
-		}
 		m.loadingMessages = false
 		if msg.err != nil {
 			// Не передаем ошибку в модель, рендерим здесь.
@@ -303,9 +305,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case streamInfoLoadedMsg:
-		if msg.gen != m.gen {
-			return m, nil
-		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -315,9 +314,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 
 	case streamConsumersLoadedMsg:
-		if msg.gen != m.gen {
-			return m, nil
-		}
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil

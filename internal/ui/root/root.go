@@ -96,28 +96,46 @@ func (m Model) Init() tea.Cmd {
 }
 
 // Update routes a message to its receiver.
+//
+// Before routing it drops results that belong to a previous connection.
+// Switching servers does not block Update and does not cancel commands that
+// are already running, so a request sent to the old server may finish after
+// the switch. Messages are routed by type, not to the page instance that
+// asked for them, so the new pages would accept such a result as their own:
+// they would show data or errors of the old server.
+//
+// handleConnected increments m.gen on every successful switch. A command
+// captures the generation when it is created and puts it into its result.
+// A message takes part in this check by implementing tab.Scoped; any other
+// message passes through. A new message type that carries server data must
+// implement tab.Scoped, otherwise it is not filtered.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// A stale result: ignore it before any page or dialog can see it.
+	if s, ok := msg.(tab.Scoped); ok && s.Generation() != m.gen {
+		return m, nil
+	}
+
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
 	case tea.KeyMsg:
+		// Keys go to exactly one receiver: the dialog or the active tab.
 		cmd = m.handleKey(msg)
 	case modal.OpenMsg:
 		m.open(msg.Dialog)
 	case connswitch.RequestMsg:
+		// Dialing runs in the background, the UI stays usable meanwhile.
 		cmd = m.dial(msg)
 	case connswitch.ResultMsg:
 		cmd = m.handleConnected(msg)
 	case tab.ActionDoneMsg:
-		// A result from a previous connection is dropped.
-		if msg.Gen == m.gen {
-			m.showResult(msg)
-			// The tab that started the action reloads its list.
-			cmd = m.broadcast(msg)
-		}
+		m.showResult(msg)
+		// The tab that started the action reloads its list.
+		cmd = m.broadcast(msg)
 	default:
-		// Load results, ticks and dialog answers.
+		// Load results, ticks and dialog answers. They are not limited to
+		// the active tab: a hidden one may be waiting for its data too.
 		cmd = m.broadcast(msg)
 	}
 	return m, cmd
@@ -242,6 +260,12 @@ func (m *Model) handleConnected(msg connswitch.ResultMsg) tea.Cmd {
 
 	// Dialogs opened while dialing refer to the old server.
 	m.dialog = nil
+	// Stop bucket watcher
+	for _, p := range m.pages {
+		if s, ok := p.(interface{ StopWatch() }); ok {
+			s.StopWatch()
+		}
+	}
 	m.client.Close()
 	m.client = msg.Client
 

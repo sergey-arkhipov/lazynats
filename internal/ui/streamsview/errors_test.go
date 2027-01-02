@@ -44,25 +44,6 @@ func TestLoadErrorsAreShown(t *testing.T) {
 	}
 }
 
-// Results requested through a previous connection are ignored.
-func TestStaleResultsAreIgnored(t *testing.T) {
-	for _, msg := range []tea.Msg{
-		streamsLoadedMsg{err: errBoom},
-		streamInfoLoadedMsg{err: errBoom},
-		streamConsumersLoadedMsg{err: errBoom},
-		messagesLoadedMsg{err: errBoom},
-	} {
-		m := newTestModel()
-		m.SetGeneration(1)
-
-		m, cmd := m.Update(msg)
-
-		assert.Nil(t, cmd, "%T", msg)
-		assert.NoError(t, m.err, "%T", msg)
-		assert.Empty(t, m.content.Body(), "%T", msg)
-	}
-}
-
 func TestNothingSelected(t *testing.T) {
 	m := newTestModel()
 	enter := map[string]func() (Model, tea.Cmd){
@@ -104,9 +85,8 @@ func TestKeysGoToFilterInput(t *testing.T) {
 }
 
 func TestConsumersKey(t *testing.T) {
-	url := startJetStreamServer(t)
-	prepareStream(t, url, "orders", "orders.new", nil)
-	client := newTestClient(t, url)
+	client := natsclient.NewNatsClient(t)
+	natsclient.PrepareStream(t, client, "orders", "orders.new", nil)
 	t.Cleanup(client.Close)
 
 	m := New(client, theme.Default())

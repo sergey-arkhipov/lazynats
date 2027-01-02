@@ -10,6 +10,7 @@ import (
 
 	"lazynats/internal/config"
 	"lazynats/internal/natsclient"
+	"lazynats/internal/ui/connswitch"
 	"lazynats/internal/ui/tab"
 	"lazynats/internal/ui/theme"
 )
@@ -54,4 +55,35 @@ func TestSwitchConnection(t *testing.T) {
 
 	m, _ = update(m, tab.ActionDoneMsg{Gen: 0, Err: errors.New("stale")})
 	assert.NotEqual(t, "stale", m.banner)
+}
+
+// Loads started before a server switch must not reach the new pages.
+func TestStaleLoadsAreDropped(t *testing.T) {
+	m := newTestModel(t)
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
+
+	// The commands capture the old client and generation 0.
+	batch, ok := m.Init()().(tea.BatchMsg)
+	require.True(t, ok)
+
+	// Switch servers. This closes the old client.
+	next := natsclient.NewNatsClient(t)
+	m, _ = send(t, m, connswitch.ResultMsg{Client: next})
+	require.Equal(t, 1, m.gen)
+
+	// Run the old commands now: they fail on the closed connection.
+	for _, load := range batch {
+		msg := load()
+		require.Implements(t, (*tab.Scoped)(nil), msg)
+
+		var cmd tea.Cmd
+		m, cmd = send(t, m, msg)
+		assert.Nil(t, cmd, "%T", msg)
+	}
+
+	// Neither tab shows the error of the old connection.
+	for i := range m.pages {
+		m.active = i
+		assert.NotContains(t, m.View(), "Error:")
+	}
 }

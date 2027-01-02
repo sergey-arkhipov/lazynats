@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"lazynats/internal/natsclient"
 	"lazynats/internal/ui/modal"
 	"lazynats/internal/ui/statusbar"
 	"lazynats/internal/ui/tab"
@@ -18,11 +19,10 @@ import (
 // given streams, with the list already loaded.
 func newBucketPage(t *testing.T, streams ...string) Page {
 	t.Helper()
-	url := startJetStreamServer(t)
+	client := natsclient.NewNatsClient(t)
 	for _, name := range streams {
-		prepareStream(t, url, name, name+".new", nil)
+		natsclient.PrepareStream(t, client, name, name+".new", nil)
 	}
-	client := newTestClient(t, url)
 	t.Cleanup(client.Close)
 
 	p := NewPage(client, theme.Default(), 1)
@@ -73,6 +73,7 @@ func TestPageResize(t *testing.T) {
 }
 
 func TestPageUpdateActionDone(t *testing.T) {
+	t.Parallel()
 	p := NewPage(nil, theme.Default(), 1)
 
 	tests := []struct {
@@ -83,7 +84,6 @@ func TestPageUpdateActionDone(t *testing.T) {
 		{"own success", tab.ActionDoneMsg{Owner: "Streams", Gen: 1}, true},
 		{"own error", tab.ActionDoneMsg{Owner: "Streams", Gen: 1, Err: errors.New("fail")}, false},
 		{"other tab", tab.ActionDoneMsg{Owner: "Buckets", Gen: 1}, false},
-		{"old connection", tab.ActionDoneMsg{Owner: "Streams", Gen: 0}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -37,7 +37,7 @@ func (p Page) Title() string { return pageTitle }
 func (p Page) Update(msg tea.Msg) (tab.Page, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tab.ActionDoneMsg:
-		if msg.Owner == pageTitle && msg.Gen == p.gen && msg.Err == nil {
+		if msg.Owner == pageTitle && msg.Err == nil {
 			return p, p.Init()
 		}
 		return p, nil
@@ -100,10 +100,13 @@ func (p Page) Hints() []statusbar.Hint {
 		return statusbar.ContentHints()
 	}
 	if p.focus == FocusBuckets {
-		return statusbar.ListHints()
+		return statusbar.ListHints(statusbar.Hint{Key: "w", Action: "watch"})
 	}
 	return statusbar.SubjectHints()
 }
+
+// StopWatch watcher
+func (p Page) StopWatch() { p.Model.StopWatch() }
 
 // createBucketDialog returns the "new bucket" form.
 // Additional fields can be added to form

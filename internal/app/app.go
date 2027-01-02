@@ -43,8 +43,6 @@ func Run(opts Options, programOpts ...tea.ProgramOption) error {
 	// The connection may have been switched, so close the current one.
 	if m, ok := final.(root.Model); ok {
 		m.Client().Close()
-	} else {
-		deps.Client.Close()
 	}
 	if err != nil {
 		return fmt.Errorf("run tui: %w", err)

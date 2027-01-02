@@ -23,6 +23,9 @@ var (
 	date    = "unknown"
 )
 
+// appRun is a seam for tests.
+var appRun = app.Run
+
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
@@ -40,7 +43,7 @@ func run(args []string) int {
 		return 0
 	}
 
-	if err := app.Run(opts); err != nil {
+	if err := appRun(opts); err != nil {
 		fmt.Fprintln(os.Stderr, "lazynats:", err)
 		return 1
 	}
