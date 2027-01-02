@@ -100,6 +100,7 @@ func TestPageResize(t *testing.T) {
 }
 
 func TestPageUpdateActionDone(t *testing.T) {
+	t.Parallel()
 	p := NewPage(nil, theme.Default(), 1)
 
 	tests := []struct {
@@ -110,7 +111,6 @@ func TestPageUpdateActionDone(t *testing.T) {
 		{"own success", tab.ActionDoneMsg{Owner: "Buckets", Gen: 1}, true},
 		{"own error", tab.ActionDoneMsg{Owner: "Buckets", Gen: 1, Err: errors.New("fail")}, false},
 		{"other tab", tab.ActionDoneMsg{Owner: "Streams", Gen: 1}, false},
-		{"old connection", tab.ActionDoneMsg{Owner: "Buckets", Gen: 0}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

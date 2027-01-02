@@ -37,7 +37,7 @@ func (p Page) Title() string { return pageTitle }
 func (p Page) Update(msg tea.Msg) (tab.Page, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tab.ActionDoneMsg:
-		if msg.Owner == pageTitle && msg.Gen == p.gen && msg.Err == nil {
+		if msg.Owner == pageTitle && msg.Err == nil {
 			return p, p.Init()
 		}
 		return p, nil
